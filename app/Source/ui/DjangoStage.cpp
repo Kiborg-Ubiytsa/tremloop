@@ -189,7 +189,7 @@ void DjangoStage::paint (juce::Graphics& g, juce::Rectangle<int> area, const tok
     else if (react == React::undo) { flip = true; name = reduce ? "idle0" : runFrames[(int) (t * 6) % 3]; }
     else if (air > 0) name = "jump";
     else if (playing) name = reduce ? "idle0" : runFrames[(int) (absBeats * 3) % 3];
-    else if (v.armed || v.countIn) name = "look";
+    else if (v.pending != Action::none || v.countIn) name = "look";
     else name = ((int) absBeats % 2) ? "idle1" : "idle0";
     const auto& b = *pose (name);
 
@@ -249,7 +249,7 @@ void DjangoStage::paint (juce::Graphics& g, juce::Rectangle<int> area, const tok
     notes.swap (keep);
 
     // «!» — нажатие принято, ждём долю
-    if (v.armed && v.running && (reduce || ((int) (absBeats * 2) % 2) == 0))
+    if (v.pending != Action::none && v.running && (reduce || ((int) (absBeats * 2) % 2) == 0))
     {
         const int bx = x + 16, by = juce::jmax (0, y);
         fill (p.brass, bx, by, 5, 9);

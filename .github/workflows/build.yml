@@ -22,7 +22,7 @@ jobs:
           if grep -q "не скачался" configure.log; then
             echo "::warning title=Шрифты::не скачались, приложение собрано с системным шрифтом"
           else
-            echo "::notice title=Шрифты::Press Start 2P и Pixelify Sans встроены"
+            echo "::notice title=Шрифты::Press Start 2P и IBM Plex Mono встроены"
           fi
 
       - name: Проверки ядра

@@ -314,7 +314,7 @@
     }), puffs);
   }
 
-  var STAGE_TOKENS = ["well", "frame", "neon", "velvet", "velvet-ledge", "brass", "on-brass", "ink", "ink-dim", "dj-smoke"];
+  var STAGE_TOKENS = ["well", "brick", "frame", "neon", "velvet", "velvet-ledge", "brass", "on-brass", "ink", "ink-dim", "dj-smoke"];
   var REACT_LEN = { rec: 2, closed: 1, "break": 4, undo: 1, next: 2, error: 1, fin: 0, tap: 0 };
 
   function DjEngine(canvas) {
@@ -416,7 +416,7 @@
     // такты квадрата — кирпичи под ногами
     for (var i = 0; i < bars; i++) {
       var x0 = L + Math.round(i * span / bars), x1 = L + Math.round((i + 1) * span / bars) - 1;
-      fill("well", x0, ground, x1 - x0, tileH);
+      fill("brick", x0, ground, x1 - x0, tileH);
       fill(p.mode === "loop" || p.mode === "fin" ? "neon" : "frame", x0, ground, x1 - x0, 1);
       // кладка: шов посередине и вертикальные швы вразбежку
       var mid = ground + Math.floor(tileH / 2);
