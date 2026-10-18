@@ -97,6 +97,8 @@ juce::AudioDeviceManager::AudioDeviceSetup startupSetup (juce::AudioDeviceManage
         setup.inputChannels.clear();
     }
     setup.useDefaultOutputChannels = true;
+    if (setup.bufferSize <= 0)
+        setup.bufferSize = 128;   // ~3 мс в каждую сторону: петли и монитор не опаздывают на слух
     return setup;
 }
 } // namespace tl::devices

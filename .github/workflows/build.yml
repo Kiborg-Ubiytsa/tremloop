@@ -75,7 +75,14 @@ jobs:
           mkdir dmg
           ditto "$APP" dmg/TREMOLOOP.app
           ln -s /Applications dmg/Applications
-          hdiutil create -volname TREMOLOOP -srcfolder dmg -fs HFS+ -format UDZO -ov TREMOLOOP.dmg
+          # hdiutil на машинах GitHub иногда отвечает «Resource busy» — пробуем ещё раз
+          made=0
+          for i in 1 2 3 4 5; do
+            if hdiutil create -volname TREMOLOOP -srcfolder dmg -fs HFS+ -format UDZO -ov TREMOLOOP.dmg > hdiutil.log 2>&1; then made=1; break; fi
+            echo "::warning title=Образ диска::попытка $i: $(tail -1 hdiutil.log)"
+            sleep $((i * 5))
+          done
+          if [ "$made" != 1 ]; then echo "::error title=Образ диска::$(tail -3 hdiutil.log | tr '\n' ' ')"; exit 1; fi
           codesign --verify --deep --strict "dmg/TREMOLOOP.app"
 
       - uses: actions/upload-artifact@v4

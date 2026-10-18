@@ -52,6 +52,7 @@ private:
 
     void openAudio();
     void keepInputSafe();
+    void applyMonitor();
 
     // сценарий песни
     void onTap();
@@ -104,7 +105,8 @@ private:
     std::vector<float> scratch;
     std::atomic<bool> hasInput { false };
     bool audioOpened = false, audioConfirmed = false;
-    int audioTier = 0;                                    // 0 — как обычно, 1 — без входа, 2 — без звука
+    int audioTier = 0;
+    bool monitorWanted = false;                           // слышать домру через программу (окно «Звук»)                                    // 0 — как обычно, 1 — без входа, 2 — без звука
 
     int songIndex = 0;
     std::vector<bool> played;                             // какие песни сета уже сыграны до финала
