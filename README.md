@@ -41,11 +41,13 @@ open build/app/Tremoloop_artefacts/Release/TREMOLOOP.app
 
 Для отладки в Xcode: `cmake -B build-xcode -G Xcode`, потом `open build-xcode/TREMOLOOP.xcodeproj`.
 
-**Готовая сборка без компиляции:** вкладка Actions → последний зелёный запуск → артефакт `TREMOLOOP-macos-arm64`. Приложение не подписано, поэтому после распаковки:
+**Готовая сборка без компиляции:** вкладка Actions → последний зелёный запуск → артефакт `TREMOLOOP-macos-arm64`. Архив двойной: распакуй его, внутри ещё один zip — распакуй и его. Приложение подписано только локально (ad-hoc), поэтому macOS ругается «повреждено» или «не удалось проверить». Сними метку загрузки — в Терминале напечатай команду и перетащи приложение в окно, чтобы вставился путь:
 
 ```bash
-xattr -dr com.apple.quarantine TREMOLOOP.app
+xattr -cr /путь/к/TREMOLOOP.app
 ```
+
+Если всё ещё не открывается — переподпиши у себя: `codesign --force --deep --sign - /путь/к/TREMOLOOP.app`.
 
 ## Первый запуск
 

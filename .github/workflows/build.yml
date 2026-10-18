@@ -47,11 +47,17 @@ jobs:
           grep -E "ld: |Undefined symbols|clang: error" build.log | sort -u | head -10 | while IFS= read -r l; do echo "::error title=Линковка::$l"; done
           echo "::notice title=Итог::$(grep -cE '(app/Source|tests)/.*warning:' build.log) предупреждений в нашем коде"
 
-      - name: Упаковка
+      - name: Подпись и упаковка
         run: |
           APP=$(find build -name "TREMOLOOP.app" -maxdepth 5 -type d | head -1)
           BIN="$APP/Contents/MacOS/TREMOLOOP"
+          echo "::notice title=Подпись до::$(codesign --verify --deep --strict "$APP" 2>&1 | tr '\n' ' ' | head -c 300)"
+          # ad-hoc подпись всего бандла: без неё скачанное приложение macOS называет «повреждённым»
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=1 "$APP"
+          echo "::notice title=Подпись::$(codesign -dv "$APP" 2>&1 | grep -E 'Signature|Identifier=' | tr '\n' ' ')"
           echo "::notice title=Приложение::${APP#build/}, $(du -sh "$APP" | cut -f1), $(lipo -archs "$BIN"), macOS ≥ $(otool -l "$BIN" | awk '/minos/{print $2; exit}')"
+          # ditto сохраняет права и подпись; архив GitHub сам их теряет, поэтому zip внутри zip
           ditto -c -k --keepParent "$APP" TREMOLOOP-macos-arm64.zip
 
       - uses: actions/upload-artifact@v4
