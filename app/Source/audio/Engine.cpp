@@ -50,7 +50,8 @@ void Engine::prepare (double sr)
     layer.fill (LayerState::empty);
     seamOn.fill (false);
     procOn.fill (false);
-    recCount.fill (0);
+    recAge.fill (0);
+    recLat.fill (0);
     recFrom.fill (0);
     publish();
 }
@@ -153,7 +154,10 @@ void Engine::execute (Action a, int l) noexcept
         }
         const auto t = (size_t) target;
         layer[t] = LayerState::rec;
-        recCount[t] = 0;
+        recAge[t] = 0;
+        // сдвиг не больше четверти квадрата и полусекунды: иначе это уже не задержка, а ошибка устройства
+        recLat[t] = std::min<int64_t> ({ (int64_t) latencyReq.load (std::memory_order_relaxed), loopLen / 4,
+                                         (int64_t) (sampleRate * 0.5) });
         recFrom[t] = pos;
         seamOn[t] = procOn[t] = false;
         auto& j = jobs[t];
@@ -330,12 +334,18 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
                         procOn[l] = processed;
                         loops += s;
                     }
-                    else if (layer[l] == LayerState::rec)
+                    // запись и её хвост: вход относится к тому месту квадрата, что звучало задержку назад
+                    if (layer[l] != LayerState::empty && recAge[l] < loopLen + recLat[l])
                     {
-                        raw[l][(size_t) pos] = x;
-                        if (++recCount[l] >= loopLen)
+                        if (recAge[l] >= recLat[l])
                         {
-                            layer[l] = LayerState::loop;
+                            int64_t w = pos - recLat[l];
+                            if (w < 0) w += loopLen;
+                            raw[l][(size_t) w] = x;
+                        }
+                        if (++recAge[l] == loopLen && layer[l] == LayerState::rec)
+                        {
+                            layer[l] = LayerState::loop;   // со следующего сэмпла слой звучит, хвост ещё дописывается
                             closed = true;
                             cue (Cue::closed);
                         }
@@ -388,7 +398,7 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
     // фоновому потоку — сколько уже записано: эти сэмплы он может читать
     for (size_t l = 0; l < (size_t) kLayers; ++l)
         if (hasFx[l] && layer[l] != LayerState::empty)
-            jobs[l].recorded.store (recCount[l], std::memory_order_release);
+            jobs[l].recorded.store (std::clamp<int64_t> (recAge[l] - recLat[l], 0, loopLen), std::memory_order_release);
 
     peak = std::max (blockPeak, peak * 0.85f);
     everProcessed = true;
@@ -437,6 +447,7 @@ Engine::View Engine::view() const noexcept
     v.finaleOn = aFinale.load();
     v.metronome = metronomeOn.load();
     v.cueSounds = cueSoundsOn.load();
+    v.monitor = monitorOn.load();
     v.bpm = aBpm.load();
     v.bars = aBars.load();
     v.beatsPerBar = aBeats.load();

@@ -86,6 +86,63 @@ int main()
         CHECK (t.v().pending == Action::none);
     }
 
+    {   // задержка: вход ложится туда, где его играли, а не туда, где он дошёл до программы
+        constexpr long R = 50, g = 300;
+        Rig t;
+        t.e.setLatency ((int) R);
+        std::vector<float> out;
+        auto step = [&] (float x) { float i = x, l = 0, r = 0; t.e.process (&i, &l, &r, 1); out.push_back (l); };
+        t.e.start();
+        for (long s = 0; s < bar; ++s) step (0.0f);                          // отсчёт
+        for (long s = 0; s < loop; ++s) step (s == g + R ? 1.0f : 0.0f);    // удар на доле g доходит через R
+        CHECK (t.v().layers[0] == LayerState::loop);
+        out.clear();
+        for (long s = 0; s < loop; ++s) step (s == R - 20 ? 1.0f : 0.0f);   // удар в самом конце квадрата — в хвост
+        CHECK (std::abs (out[(size_t) g] - 1.0f) < 1e-6f);
+        CHECK (std::abs (out[(size_t) (g + R)]) < 1e-6f);
+        CHECK (std::abs (out[(size_t) (R - 20)]) < 1e-6f);                  // хвост не задел начало круга
+        out.clear();
+        for (long s = 0; s < loop; ++s) step (0.0f);
+        CHECK (std::abs (out[(size_t) (loop - 20)] - 1.0f) < 1e-6f);
+        CHECK (std::abs (out[(size_t) g] - 1.0f) < 1e-6f);
+    }
+
+    {   // задержка: второй слой, сыгранный под первый, ложится ровно на него — слои не разъезжаются
+        constexpr long R = 50, g = 300;
+        Rig t;
+        t.e.setLatency ((int) R);
+        std::vector<float> out;
+        auto step = [&] (float x) { float i = x, l = 0, r = 0; t.e.process (&i, &l, &r, 1); out.push_back (l); };
+        t.e.start();
+        for (long s = 0; s < bar; ++s) step (0.0f);
+        for (long s = 0; s < loop; ++s) step (s == g + R ? 1.0f : 0.0f);
+        t.e.arm (Action::record, 1);
+        // музыкант повторяет то, что слышит: слышит позже на задержку выхода, его звук приходит позже на задержку входа
+        const long base = (long) out.size();
+        for (long s = 0; s < loop + R; ++s)
+        {
+            const long back = (long) out.size() - R;
+            step (back >= base ? out[(size_t) back] : 0.0f);
+        }
+        CHECK (t.v().layers[1] == LayerState::loop);
+        for (long s = 0; s < loop - R; ++s) step (0.0f);
+        out.clear();
+        for (long s = 0; s < loop; ++s) step (0.0f);
+        CHECK (std::abs (out[(size_t) g] - 2.0f) < 1e-6f);
+        CHECK (std::abs (out[(size_t) (g + R)]) < 1e-6f);
+        std::printf ("задержка %ld сэмплов: слои совпали, на доле %.1f, рядом %.1f\n", R, out[(size_t) g], out[(size_t) (g + R)]);
+    }
+
+    {   // без задержки и с ней запись длится ровно квадрат: замыкание вовремя
+        Rig t;
+        t.e.setLatency (40);
+        t.e.start();
+        t.run (bar + loop - 1, 0.25f);
+        CHECK (t.v().layers[0] == LayerState::rec);
+        t.run (1, 0.25f);
+        CHECK (t.v().layers[0] == LayerState::loop);
+    }
+
     {   // на петле реплика ждёт сильной доли
         Rig t;
         t.e.start();
@@ -186,12 +243,13 @@ int main()
     }
 
     // бас: обработка идёт во время записи — слой звучит обработанным сразу после замыкания
-    auto bassRig = [] (fx::Params p, double hzIn, double hzOut, const char* name)
+    auto bassRig = [] (fx::Params p, double hzIn, double hzOut, const char* name, long lat = 0)
     {
         const double sr = 48000.0;
         Engine e { false };
         e.setMonitor (false); e.setMetronome (false); e.setCueSounds (false);
         e.prepare (sr);
+        e.setLatency ((int) lat);
         SongConfig c; c.bpm = 240.0; c.bars = 1; c.beatsPerBar = 4; c.layers = 1;
         c.fx[0] = p;
         e.configure (c);
@@ -212,12 +270,15 @@ int main()
         const long q = (long) sr;         // такт 4/4 на 240 bpm = 1 с
         e.start();
         run (q, false, false);            // отсчёт
-        run (q, true, false);             // запись
+        run (lat, false, false);          // звук домры доходит до входа с опозданием
+        run (q - lat, true, false);       // запись
         CHECK (e.view().layers[0] == LayerState::loop);
-        run (256, false, true);           // первые миллисекунды после замыкания
+        const long head = std::max<long> (256, lat);
+        run (lat, true, true);            // хвост: конец квадрата дописывается, слой уже звучит
+        run (head - lat, false, true);    // первые миллисекунды после замыкания
         CHECK (e.view().fxState[0] == 2);
         captured.clear();
-        run (q - 256, false, true);       // первый же круг — обработанный
+        run (q - head, false, true);      // первый же круг — обработанный
         const double f1 = fx::medianPitch (captured.data(), (int64_t) captured.size(), sr);
         std::printf ("%s, первый круг: %.1f Гц\n", name, f1);
         CHECK (std::abs (f1 - hzOut) < hzOut * 0.04);
@@ -240,6 +301,10 @@ int main()
     {
         fx::Params p; p.kind = fx::Kind::bass; p.octave = -1; p.triangle = false;
         bassRig (p, 440.0, 220.0, "бас-сдвиг");
+    }
+    {
+        fx::Params p; p.kind = fx::Kind::bass; p.octave = -2; p.triangle = true;
+        bassRig (p, 440.0, 110.0, "бас-треугольник, задержка 0,1 с", 4800);
     }
 
     {   // отменили запись слоя с обработкой — тот же слой пишется заново и обрабатывается

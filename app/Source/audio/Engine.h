@@ -47,6 +47,10 @@ struct SongConfig
     Обработка слоя (бас, помпа) идёт в фоновом потоке прямо во время записи, кусками по мере поступления звука:
     к замыканию слой уже обработан и с первого же круга звучит обработанным. Ждать нечего.
 
+    Задержка: музыкант играет под то, что слышит (выход опаздывает), а его звук приходит на вход тоже с опозданием.
+    Поэтому вход пишется на задержку туда и обратно раньше — туда, где его играли. Последние сэмплы квадрата
+    дописываются уже после замыкания, пока слой звучит с начала: эти места круг проиграет только в конце.
+
     Потоки: process() — только звуковой поток. Остальное — поток интерфейса; общение через атомики,
     без блокировок и выделения памяти в звуковом потоке.
 */
@@ -75,7 +79,9 @@ public:
     void playCue (Cue c) noexcept;
     void setMetronome (bool on) noexcept { metronomeOn.store (on); }
     void setCueSounds (bool on) noexcept { cueSoundsOn.store (on); }
-    void setMonitor (bool on) noexcept { monitorOn.store (on); }
+    void setMonitor (bool on) noexcept { monitorOn.store (on); }      // домра со входа — сразу в выход
+    /** Задержка туда и обратно (вход + выход), в сэмплах. Берётся в начале каждой записи. */
+    void setLatency (int samples) noexcept { latencyReq.store (std::max (0, samples)); }
 
     /** Для проверок без фонового потока: обработать слои синхронно. */
     void pumpJobs();
@@ -90,6 +96,7 @@ public:
         bool finaleOn = false;
         bool metronome = true;
         bool cueSounds = true;
+        bool monitor = true;
         double bpm = 180.0;
         int bars = 8;
         int beatsPerBar = 4;
@@ -142,7 +149,7 @@ private:
     Action pending = Action::none;
     int pendingLayer = 0;
     std::array<LayerState, kLayers> layer {};
-    std::array<int64_t, kLayers> recCount {}, recFrom {};
+    std::array<int64_t, kLayers> recAge {}, recLat {}, recFrom {};   // сколько сэмплов идёт запись, её сдвиг, начало
     std::array<uint32_t, kLayers> gen {};
     std::array<bool, kLayers> seamOn {}, procOn {};
     std::array<std::vector<float>, kLayers> raw, proc, seam;
@@ -158,7 +165,7 @@ private:
     std::array<SongConfig, 2> cfg {};
     std::atomic<int> cfgIndex { 0 };
     std::atomic<uint32_t> startReq { 0 }, armReq { 0 }, backReq { 0 }, stopReq { 0 }, cueReq { 0 };
-    std::atomic<int> armType { 0 }, armLayer { 0 }, cueType { 0 };
+    std::atomic<int> armType { 0 }, armLayer { 0 }, cueType { 0 }, latencyReq { 0 };
     std::atomic<bool> metronomeOn { true }, cueSoundsOn { true }, monitorOn { true };
 
     std::atomic<bool> aReady { false }, aRunning { false }, aCountIn { false }, aBreak { false }, aFinale { false };

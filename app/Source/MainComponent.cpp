@@ -13,6 +13,8 @@ MainComponent::MainComponent() : juce::AudioAppComponent (audioDevices)
     setLookAndFeel (&look);
     engine.setMetronome (settings.flag ("metronome", true));
     engine.setCueSounds (settings.flag ("cueSounds", true));
+    monitorWanted = settings.flag ("monitor", false);   // по умолчанию домру слышно напрямую, без двоения
+    engine.setMonitor (false);                          // включим, когда станет ясно, что выход не Bluetooth
     songIndex = juce::jlimit (0, juce::jmax (0, setlist.size() - 1), settings.number ("song", 0));
     played.assign ((size_t) setlist.size(), false);
     engine.configure (setlist[songIndex].config());
@@ -95,6 +97,7 @@ void MainComponent::openAudio()
     setAudioChannels (inputs, 2);
     audioDevices.addChangeListener (this);
     audioOpened = true;
+    applyMonitor();
 
     // подсказка висит дольше обычного: поверх сцены сейчас интро
     if (error.isNotEmpty())
@@ -117,9 +120,17 @@ void MainComponent::keepInputSafe()
     hint (txt ("Микрофон Bluetooth-наушников не подходит — вход выключен"));
 }
 
+void MainComponent::applyMonitor()
+{
+    // через Bluetooth домра вернётся на 0,1–0,2 с позже — это эхо, а не монитор
+    const auto out = audioDevices.getAudioDeviceSetup().outputDeviceName;
+    engine.setMonitor (monitorWanted && ! devices::isBluetooth (out));
+}
+
 void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     keepInputSafe();
+    applyMonitor();
     if (auto xml = audioDevices.createStateXml())
         settings.setAudioState (xml.get());
 }
@@ -129,6 +140,8 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     scratch.assign ((size_t) juce::jmax (samplesPerBlockExpected, 4096), 0.0f);
     auto* device = audioDevices.getCurrentAudioDevice();
     hasInput = device != nullptr && device->getActiveInputChannels().countNumberOfSetBits() > 0;
+    // задержка туда и обратно: на неё ядро сдвигает запись, чтобы слои не отставали от того, что слышно
+    engine.setLatency (hasInput ? device->getInputLatencyInSamples() + device->getOutputLatencyInSamples() : 0);
     engine.prepare (sampleRate);
 }
 
@@ -464,7 +477,13 @@ void MainComponent::openAudioSettings()
         return;
     closeConfirm();
     stage.stopGame();
-    audioView = std::make_unique<AudioView> (theme, audioDevices);
+    audioView = std::make_unique<AudioView> (theme, audioDevices, monitorWanted);
+    audioView->onMonitor = [this] (bool on)
+    {
+        monitorWanted = on;
+        settings.set ("monitor", on);
+        applyMonitor();
+    };
     audioView->onClose = [this] { closeAudioSettings(); };
     audioView->onProblem = [this] (const juce::String& e) { hint (txt ("Звуковая карта не открылась: ") + e); };
     addAndMakeVisible (*audioView);

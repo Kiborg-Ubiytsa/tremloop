@@ -2,6 +2,8 @@
 
 #include "audio/Devices.h"
 
+#include <cmath>
+
 namespace tl
 {
 namespace
@@ -16,8 +18,8 @@ namespace
     }
 }
 
-AudioView::AudioView (Theme& t, juce::AudioDeviceManager& m)
-    : theme (t), manager (m), btnDone (t, txt ("Готово"), "Esc", PixelButton::Style::primary)
+AudioView::AudioView (Theme& t, juce::AudioDeviceManager& m, bool monitorOn)
+    : theme (t), manager (m), btnDone (t, txt ("Готово"), "Esc", PixelButton::Style::primary), monitor (monitorOn)
 {
     setOpaque (false);
     addAndMakeVisible (btnDone);
@@ -44,6 +46,22 @@ void AudioView::apply (std::function<void (juce::AudioDeviceManager::AudioDevice
     if (error.isNotEmpty() && onProblem)
         onProblem (error);
     rebuildSoon();   // нажатая кнопка ещё работает — пересобираем после неё
+}
+
+void AudioView::setMonitor (bool on)
+{
+    monitor = on;
+    if (onMonitor) onMonitor (on);
+    rebuildSoon();
+}
+
+int AudioView::latencyMs() const
+{
+    auto* d = manager.getCurrentAudioDevice();
+    if (d == nullptr || d->getCurrentSampleRate() <= 0.0 || d->getActiveInputChannels().isZero())
+        return 0;
+    const int samples = d->getInputLatencyInSamples() + d->getOutputLatencyInSamples();
+    return (int) std::lround (samples * 1000.0 / d->getCurrentSampleRate());
 }
 
 void AudioView::rebuild()
@@ -117,6 +135,19 @@ void AudioView::rebuild()
             rows.push_back (ch);
         }
 
+        if (setup.inputDeviceName.isNotEmpty())
+        {
+            // слышать домру через программу: нужно, только если её не слышно напрямую — из интерфейса или вживую
+            const bool late = devices::isBluetooth (setup.outputDeviceName);
+            const int ms = latencyMs();
+            Row mon { txt ("Домра в выходе"), {} };
+            add (mon, txt ("Нет"), txt ("Слышно напрямую"), ! monitor || late, [this] { setMonitor (false); });
+            add (mon, txt ("Да"), late ? txt ("Bluetooth опаздывает") : ms > 0 ? txt ("С задержкой ") + juce::String (ms) + txt (" мс") : juce::String(),
+                 monitor && ! late, [this, late] { if (! late) setMonitor (true); });
+            mon.items.back()->setDimmed (late);
+            rows.push_back (mon);
+        }
+
         Row rate { txt ("Частота, кГц"), {} };
         for (const double r : device->getAvailableSampleRates())
             if (r >= 44000.0 && r <= 96500.0)
@@ -124,7 +155,8 @@ void AudioView::rebuild()
                      [this, r] { apply ([r] (auto& s) { s.sampleRate = r; }); });
         if (! rate.items.empty()) rows.push_back (rate);
 
-        Row buf { txt ("Буфер, сэмплов"), {} };
+        const int ms = latencyMs();
+        Row buf { txt ("Буфер, сэмплов") + (ms > 0 ? txt (" · задержка ") + juce::String (ms) + txt (" мс") : juce::String()), {} };
         for (const int b : device->getAvailableBufferSizes())
             if (b >= 32 && b <= 1024)
                 add (buf, juce::String (b), {}, b == device->getCurrentBufferSizeSamples(),
