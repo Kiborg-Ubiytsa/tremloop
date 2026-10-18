@@ -18,13 +18,17 @@ add_library (tremoloop_engine STATIC
 target_include_directories (tremoloop_engine PUBLIC app/Source)
 target_link_libraries (tremoloop_engine PUBLIC Threads::Threads)
 
+# Логика мини-игры — тоже без JUCE: проходимость проверяет бот
+add_library (tremoloop_game STATIC app/Source/game/Runner.cpp)
+target_include_directories (tremoloop_game PUBLIC app/Source)
+
 option (TL_BUILD_APP "Собирать приложение (нужен JUCE, скачается сам)" ON)
 option (TL_BUILD_TESTS "Собирать проверки ядра" ON)
 
 if (TL_BUILD_TESTS)
     enable_testing()
     add_executable (tremoloop_engine_tests tests/engine_test.cpp)
-    target_link_libraries (tremoloop_engine_tests PRIVATE tremoloop_engine)
+    target_link_libraries (tremoloop_engine_tests PRIVATE tremoloop_engine tremoloop_game)
     add_test (NAME engine COMMAND tremoloop_engine_tests)
 endif()
 

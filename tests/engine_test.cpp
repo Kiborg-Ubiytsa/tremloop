@@ -2,11 +2,12 @@
 // Сборка: цель tremoloop_engine_tests, запуск — ctest.
 #include "audio/Engine.h"
 #include "audio/LayerFx.h"
+#include "game/Runner.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <memory>
 #include <vector>
 
 using namespace tl;
@@ -148,6 +149,26 @@ int main()
         CHECK (t.v().layers[0] == LayerState::empty);
     }
 
+    {   // стоп снаружи (смена песни): петля гаснет за 50 мс без щелчка, потом слои чистые
+        Rig t (1);
+        t.e.start();
+        t.run (bar);
+        t.run (loop, 0.25f);
+        t.run (spb, 0.0f);
+        CHECK (std::abs (t.l.back() - 0.25f) < 1e-6f);
+        t.e.stop();
+        t.run (20, 0.0f);
+        CHECK (t.v().running);
+        CHECK (t.l.back() > 0.05f && t.l.back() < 0.25f);
+        t.run (40, 0.0f);
+        CHECK (! t.v().running);
+        CHECK (t.v().layers[0] == LayerState::empty);
+        CHECK (std::abs (t.l.back()) < 1e-6f);
+        t.e.start();
+        t.run (1);
+        CHECK (t.v().running && t.v().countIn);
+    }
+
     {   // сценарий песни
         Engine::View v;
         v.songLayers = 2;
@@ -274,37 +295,6 @@ int main()
         CHECK (rms (3 * s + 100, 3 * s + 1400) > 0.3);
     }
 
-    {   // своя музыка интро: играет с частотой файла, гаснет по stopClip, заменяется на ходу
-        Rig t;
-        auto c = std::make_unique<Clip>();
-        c->sampleRate = 500.0;                       // файл вдвое медленнее звука: каждый сэмпл — на два
-        for (int i = 0; i < 1000; ++i) { c->left.push_back (0.25f); c->right.push_back (-0.25f); }
-        t.e.setClip (std::move (c));
-        t.run (64);
-        t.e.playClip();
-        t.run (64);
-        CHECK (t.v().clipPlaying);
-        CHECK (std::abs (t.l.back() - 0.25f) < 1e-6f && std::abs (t.r.back() + 0.25f) < 1e-6f);
-        t.run (1800);                                // 1000 сэмплов файла = 2000 сэмплов звука
-        CHECK (t.v().clipPlaying);
-        t.run (300);
-        CHECK (! t.v().clipPlaying);
-        t.e.playClip();
-        t.run (64);
-        t.e.stopClip();                              // гаснет за 0,4 с = 400 сэмплов
-        t.run (200);
-        CHECK (t.l.back() > 0.0f && t.l.back() < 0.2f);
-        t.run (256);
-        CHECK (! t.v().clipPlaying);
-        t.e.collectGarbage();
-        t.e.setClip (std::make_unique<Clip>());      // пустой — своей музыки нет
-        t.run (64);
-        t.e.collectGarbage();
-        t.e.playClip();
-        t.run (64);
-        CHECK (! t.v().clipPlaying);
-    }
-
     {   // сигналы и джингл звучат
         Chip chip;
         chip.prepare (48000.0);
@@ -314,6 +304,95 @@ int main()
         CHECK (e > 10.0);
         CHECK (chip.musicPlaying());
         CHECK (Chip::score (Cue::jingle).length > 5.0f);
+    }
+
+    // ---------- мини-игра: в неё реально можно играть ----------
+    {
+        using game::Runner;
+        using game::Kind;
+        // бот прыгает в точке frac окна, где нажатие спасает; frac — своя для каждого препятствия
+        auto play = [] (uint32_t seed, float seconds, bool randomTiming, float& minWindow, float& minGapRatio, int& late)
+        {
+            Runner r;
+            r.reset (seed, 360.0f);
+            r.press();
+            size_t seen = 0;
+            float lastBackWorld = -1e9f;
+            while (r.time < seconds && r.state == Runner::State::running)
+            {
+                // новые препятствия: окно и промежуток на скорости появления
+                if (r.things.size() > seen || (! r.things.empty() && r.things.back().x > 300.0f && seen == 0))
+                {
+                    const auto& t = r.things.back();
+                    const auto s = game::shape (t.kind);
+                    const float frontWorld = t.x + r.distance;
+                    minWindow = std::min (minWindow, Runner::window (t.kind, r.speed));
+                    if (lastBackWorld > -1e8f)
+                        minGapRatio = std::min (minGapRatio, (frontWorld - lastBackWorld) / Runner::minGap (r.speed));
+                    lastBackWorld = frontWorld + s.w;
+                }
+                seen = r.things.size();
+                if (r.onGround)
+                {
+                    for (const auto& t : r.things)
+                    {
+                        const auto s = game::shape (t.kind);
+                        if (! s.jump || t.x + s.w - 1.0f <= Runner::kPlayerX + Runner::kHitX0)
+                            continue;
+                        const float v = r.speed;
+                        const float a = (t.x + 1.0f - (Runner::kPlayerX + Runner::kHitX1)) / v;
+                        const float b = (t.x + s.w - 1.0f - (Runner::kPlayerX + Runner::kHitX0)) / v;
+                        const float need = s.y + s.h - 1.0f - Runner::kHitY0;
+                        const float above = Runner::kAirTime * std::sqrt (1.0f - need / Runner::kJumpHeight);
+                        const float lo = b - (Runner::kAirTime + above) / 2.0f, hi = a - (Runner::kAirTime - above) / 2.0f;
+                        float frac = 0.5f;
+                        if (randomTiming)
+                        {
+                            uint32_t h = (uint32_t) std::lround (t.x + r.distance) * 2654435761u;
+                            h ^= h >> 15;
+                            frac = 0.15f + 0.7f * (float) (h % 1000) / 1000.0f;
+                        }
+                        if (hi < 0.0f) ++late;   // окно ушло, пока был в воздухе — так быть не должно
+                        if (lo + frac * (hi - lo) <= 0.0f) r.press();
+                        break;
+                    }
+                }
+                r.tick();
+            }
+            return r;
+        };
+        float minWindow = 9.0f, minGapRatio = 9.0f;
+        int late = 0, died = 0, diedRandom = 0;
+        float shortest = 1e9f;
+        for (uint32_t seed = 1; seed <= 150; ++seed)
+        {
+            const auto r = play (seed, 180.0f, false, minWindow, minGapRatio, late);
+            if (r.state == Runner::State::over) ++died;
+            shortest = std::min (shortest, r.time);
+            const auto q = play (seed * 7919u, 180.0f, true, minWindow, minGapRatio, late);
+            if (q.state == Runner::State::over) ++diedRandom;
+        }
+        std::printf ("игра: 300 забегов по 3 минуты, разбился бот посередине окна %d раз, в случайной точке окна %d раз;"
+                     " самое узкое окно %.0f мс, самый тесный промежуток %.2f от нужного\n",
+                     died, diedRandom, minWindow * 1000.0f, minGapRatio);
+        CHECK (died == 0 && diedRandom == 0);
+        CHECK (late == 0);
+        CHECK (minWindow >= Runner::kMinWindow);
+        CHECK (minGapRatio >= 0.99f);
+        CHECK (shortest >= 179.0f);
+
+        // каждое препятствие на любой скорости, где оно появляется, перепрыгивается
+        for (int k = 0; k < (int) Kind::count; ++k)
+            for (float v = game::shape ((Kind) k).unlock; v <= Runner::kSpeedMax; v += 5.0f)
+                CHECK (Runner::window ((Kind) k, std::max (v, Runner::kSpeedMin)) >= Runner::kMinWindow);
+
+        // а стоять на месте нельзя: без прыжков Джанго разбивается
+        Runner idle;
+        idle.reset (42, 360.0f);
+        idle.press();
+        for (int i = 0; i < 120 * 30 && idle.state == Runner::State::running; ++i) idle.tick();
+        CHECK (idle.state == Runner::State::over);
+        CHECK (idle.crashes == 1);
     }
 
     std::printf (failures ? "%d проверок не прошли\n" : "Все проверки прошли\n", failures);

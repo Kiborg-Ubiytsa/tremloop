@@ -7,9 +7,8 @@
 namespace tl
 {
 /**
-    Интро при запуске: вордмарк проявляется дизерингом, Джанго выходит под луч и играет под джингл
-    (или под свою музыку интро — тогда играет, сколько она длится), потом прыжком перелетает на своё место
-    на сцене, а экран интро растворяется. Любая клавиша — пропустить.
+    Интро при запуске: вордмарк проявляется дизерингом, Джанго выходит под луч и играет под джингл,
+    потом прыжком перелетает на своё место на сцене, а экран интро растворяется. Любая клавиша — пропустить.
 */
 class IntroView final : public juce::Component, private juce::Timer
 {
@@ -21,15 +20,13 @@ public:
     bool begun() const noexcept { return started; }
     /** Перейти сразу к прыжку на место. */
     void skip();
-    /** Музыка интро длится seconds: Джанго играет до её конца. caption — подпись внизу экрана. */
-    void setMusic (double seconds, const juce::String& caption);
 
-    std::function<void()> onFinished, onClick;
+    std::function<void()> onFinished;
 
     void paint (juce::Graphics& g) override;
-    void mouseUp (const juce::MouseEvent&) override { if (onClick) onClick(); else skip(); }
+    void mouseUp (const juce::MouseEvent&) override { skip(); }
 
-    static constexpr double kJingleJumpAt = 5.75;
+    static constexpr double kJumpAt = 5.75, kLandAt = 6.55, kEnd = 6.9;
 
 private:
     void timerCallback() override;
@@ -39,17 +36,17 @@ private:
     std::function<juce::Point<int>()> home;
     bool started = false, finished = false;
     double t0 = 0.0, skipShift = 0.0;
-    double jumpAt = kJingleJumpAt, landAt = kJingleJumpAt + 0.8, endAt = kJingleJumpAt + 1.15;
-    juce::String caption;
     juce::Image mask;
 };
 
-/** Экран «Сет пройден»: Джанго кланяется, фанфара. Пробел — снова с первой песни. */
+/** Экран «Сет пройден»: Джанго кланяется, фанфара. Пробел или клик — снова с первой песни. */
 class SetEndView final : public juce::Component, private juce::Timer
 {
 public:
     explicit SetEndView (Theme& theme);
     void paint (juce::Graphics& g) override;
+    void mouseUp (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    std::function<void()> onClick;
 
 private:
     void timerCallback() override { repaint(); }

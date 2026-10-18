@@ -177,6 +177,31 @@ void Setlist::save()
     stamp = path.getLastModificationTime();
 }
 
+int Setlist::add (const Song& s, int at)
+{
+    if (at < 0 || at > list.size()) at = list.size();
+    list.insert (at, s);
+    return at;
+}
+
+void Setlist::remove (int i)
+{
+    if (list.size() > 1 && i >= 0 && i < list.size())
+        list.remove (i);
+}
+
+void Setlist::move (int from, int to)
+{
+    if (from >= 0 && from < list.size() && to >= 0 && to < list.size() && from != to)
+        list.move (from, to);
+}
+
+Song Setlist::blank()
+{
+    return song ("Новая песня", "Am", 180, 8, "квадрат 8 тактов",
+                 { layer ("Бас", fx::Kind::bass), layer ("Помпа", fx::Kind::pompe) });
+}
+
 bool Setlist::reloadIfChanged()
 {
     if (! path.existsAsFile() || path.getLastModificationTime() == stamp)

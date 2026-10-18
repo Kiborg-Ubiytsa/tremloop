@@ -28,6 +28,14 @@ namespace
     constexpr ChipNote talkNotes[] = { { 0.0f, 0.030f, 0, 74, 0.26f, 0.250f } };
     constexpr ChipNote talk2Notes[] = { { 0.0f, 0.030f, 0, 79, 0.26f, 0.250f } };
 
+    // «Бегом на джем»
+    constexpr ChipNote jumpNotes[] = { { 0.0f, 0.030f, 0, 67, 0.32f, 0.250f }, { 0.030f, 0.050f, 0, 74, 0.32f, 0.250f } };
+    constexpr ChipNote coinNotes[] = { { 0.0f, 0.040f, 0, 88, 0.30f, 0.125f }, { 0.045f, 0.090f, 0, 93, 0.30f, 0.125f } };
+    constexpr ChipNote pointNotes[] = { { 0.0f, 0.050f, 0, 81, 0.35f, 0.250f }, { 0.060f, 0.050f, 0, 85, 0.35f, 0.250f },
+                                        { 0.120f, 0.120f, 0, 88, 0.35f, 0.250f } };
+    constexpr ChipNote crashNotes[] = { { 0.0f, 0.180f, 3, 60, 0.50f, 0.5f }, { 0.0f, 0.120f, 2, 45, 0.90f, 0.5f },
+                                        { 0.120f, 0.200f, 2, 40, 0.90f, 0.5f } };
+
     // Джингл интро: свой мотив в цыганском духе (не цитата), 180 bpm, свинг 2:1.
     // Ла помп: треугольник на 1 и 3, «чоп» второго пульса и щётка шумом на 2 и 4; финал — Am6 и тремоло.
     constexpr ChipNote jingleNotes[] = {
@@ -154,6 +162,10 @@ Chip::Score Chip::score (Cue c) noexcept
         case Cue::error:    return make (errorNotes);
         case Cue::talk:     return make (talkNotes, 0.0f);
         case Cue::talk2:    return make (talk2Notes, 0.0f);
+        case Cue::jump:     return make (jumpNotes);
+        case Cue::coin:     return make (coinNotes);
+        case Cue::point:    return make (pointNotes);
+        case Cue::crash:    return make (crashNotes);
         case Cue::jingle:   return { jingleNotes, (int) std::size (jingleNotes), jingleLength };
         case Cue::fanfare:  return { fanfareNotes, (int) std::size (fanfareNotes), fanfareLength };
         default:            return {};

@@ -14,7 +14,10 @@ target_sources (Tremoloop PRIVATE
     Source/ui/DjangoStage.cpp
     Source/ui/IntroView.cpp
     Source/ui/StageView.cpp
-    Source/ui/TutorialView.cpp)
+    Source/ui/TutorialView.cpp
+    Source/ui/Widgets.cpp
+    Source/ui/EditorView.cpp
+    Source/ui/GameView.cpp)
 
 target_include_directories (Tremoloop PRIVATE Source)
 
@@ -54,6 +57,7 @@ endif()
 target_link_libraries (Tremoloop
     PRIVATE
         tremoloop_engine
+        tremoloop_game
         juce::juce_audio_utils
         juce::juce_data_structures
         juce::juce_gui_extra

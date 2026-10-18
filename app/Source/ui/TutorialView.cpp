@@ -54,8 +54,8 @@ const TutorialView::Step TutorialView::steps[] = {
     { "Коротко нажал — это тап: следующая реплика песни. Какая именно, всегда написано здесь, "
       "на клавише. Попробуй: тапни пробел.",
       Target::key, Wait::tap, &sprites::djangoLook, &sprites::djangoIdle1, false },
-    { "Так. Теперь держи пробел, пока полоска справа не заполнится. Это «назад»: отменит запись, "
-      "снимет реплику или последний слой. На пустом квадрате — стоп.",
+    { "Так. Теперь держи пробел, пока полоска не заполнится. Это «назад»: отменит запись, снимет реплику "
+      "или последний слой, на пустом квадрате — стоп. Мышью — кнопка «Назад».",
       Target::key, Wait::hold, &sprites::djangoIdle0, &sprites::djangoIdle1, true },
     { "Всё встаёт на долю. Нажал — реплика на взводе: рамка мигает, я оборачиваюсь и жду «раз». "
       "По тактам квадрата я бегаю вместо бегунка.",
@@ -69,15 +69,17 @@ const TutorialView::Step TutorialView::steps[] = {
     { "Слои записаны — тап даёт брейк: петля молчит такт. Ещё тап — финал: квадрат доигрывает, "
       "«раз» — и тишина. Дальше — следующая песня.",
       Target::key, Wait::next, &sprites::djangoBow, &sprites::djangoIdle0, false },
-    { "Справа сет-лист. На стопе: ←→ — песня, ↑↓ — темп, [] — такты. "
-      "P открывает файл сет-листа: поправил, сохранил — я подхвачу.",
+    { "Справа сет-лист: ткни в песню, чтобы выбрать. «Править» открывает редактор — песни, темп, такты, "
+      "слои и их обработка. Всё сохраняется само.",
       Target::setlist, Wait::next, &sprites::djangoIdle0, &sprites::djangoIdle1, false },
-    { "Наверху метроном (M), сигналы (S), тема (T) и звуковая карта (⌘,). "
-      "Перед выходом проверь «Вход»: полоска должна прыгать, когда играешь.",
+    { "Внизу — песня: соседние, темп, такты и «С начала». Во время игры смена песни и сброс спрашивают "
+      "«точно?» — мышью или Enter. Ногой случайно не собьёшь.",
+      Target::song, Wait::next, &sprites::djangoLook, &sprites::djangoIdle1, false },
+    { "Наверху метроном, сигналы, тема, звук и «?» — это снова я. У каждой кнопки есть клавиша: наведи мышь, "
+      "подскажу. Перед выходом проверь «Вход»: полоска должна прыгать.",
       Target::header, Wait::next, &sprites::djangoLook, &sprites::djangoIdle1, false },
-    { "Своя музыка для интро: перетащи аудиофайл в окно, и я сыграю под него. "
-      "Забудешь, что к чему, — H, и я расскажу снова. Сыграем?",
-      Target::none, Wait::next, &sprites::djangoStrum0, &sprites::djangoStrum1, false },
+    { "А когда ничего не играет, ткни в меня — побегаем наперегонки с пюпитрами. Ну что, сыграем?",
+      Target::now, Wait::next, &sprites::djangoStrum0, &sprites::djangoStrum1, false },
 };
 const int TutorialView::numSteps = (int) std::size (TutorialView::steps);
 
@@ -185,7 +187,8 @@ void TutorialView::layout()
 
     const auto& s = steps[index];
     const auto area = getLocalBounds().reduced (32);
-    spot = s.target == Target::none || ! rect ? juce::Rectangle<int>() : rect (s.target).expanded (8);
+    const auto target = s.target == Target::none || ! rect ? juce::Rectangle<int>() : rect (s.target);
+    spot = target.isEmpty() ? juce::Rectangle<int>() : target.expanded (8);
 
     // где окно: в большем свободном месте над или под подсветкой, а если там тесно — сбоку
     constexpr int estimate = 240, gap = 16;

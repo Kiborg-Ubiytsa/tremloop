@@ -30,14 +30,6 @@ enum class Action : int
     finale = 3      // финал: в конце квадрата петля звучит ещё доль 2 и гаснет, песня кончилась
 };
 
-/** Своя музыка интро: аудиофайл, прочитанный целиком. Частота — файла, ядро пересчитывает на ходу. */
-struct Clip
-{
-    std::vector<float> left, right;
-    double sampleRate = 48000.0;
-    int64_t frames() const noexcept { return (int64_t) std::min (left.size(), right.size()); }
-};
-
 /** Песня так, как её видит ядро. Меняется только на стопе. */
 struct SongConfig
 {
@@ -79,17 +71,11 @@ public:
     void start() noexcept { startReq.fetch_add (1, std::memory_order_release); }
     void arm (Action a, int layer = 0) noexcept;
     void back() noexcept { backReq.fetch_add (1, std::memory_order_release); }
-    void stop() noexcept { stopReq.fetch_add (1, std::memory_order_release); }
+    void stop() noexcept { stopReq.fetch_add (1, std::memory_order_release); }   // петля гаснет за 50 мс, без щелчка
     void playCue (Cue c) noexcept;
     void setMetronome (bool on) noexcept { metronomeOn.store (on); }
     void setCueSounds (bool on) noexcept { cueSoundsOn.store (on); }
     void setMonitor (bool on) noexcept { monitorOn.store (on); }
-
-    /** Музыка интро. Пустой Clip — своей музыки нет. Старую освобождает collectGarbage() в потоке интерфейса. */
-    void setClip (std::unique_ptr<Clip> c);
-    void playClip() noexcept { clipPlayReq.fetch_add (1, std::memory_order_release); }
-    void stopClip() noexcept { clipStopReq.fetch_add (1, std::memory_order_release); }   // гаснет за 0,4 с
-    void collectGarbage();
 
     /** Для проверок без фонового потока: обработать слои синхронно. */
     void pumpJobs();
@@ -117,7 +103,6 @@ public:
         uint32_t executedSeq = 0;
         Action executed = Action::none;
         float inputPeak = 0.0f;
-        bool clipPlaying = false;
     };
     View view() const noexcept;
 
@@ -153,7 +138,7 @@ private:
     SongConfig active;
     bool running = false;
     int64_t spb = 16000, barLen = 64000, loopLen = 512000, maxLen = 0, seamMax = 0;
-    int64_t pos = 0, countLeft = 0, breakLeft = 0, finaleLeft = 0, finaleLen = 1;
+    int64_t pos = 0, countLeft = 0, breakLeft = 0, finaleLeft = 0, finaleLen = 1, stopLeft = 0, stopLen = 1;
     Action pending = Action::none;
     int pendingLayer = 0;
     std::array<LayerState, kLayers> layer {};
@@ -168,10 +153,6 @@ private:
     float peak = 0.0f;
     bool everProcessed = false;
     Chip chip;
-    Clip* clip = nullptr;            // звуковой поток владеет, пока музыка его
-    double clipPos = -1.0;           // < 0 — не играет
-    float clipGain = 1.0f, clipFade = 0.0f;
-    uint32_t seenClipPlay = 0, seenClipStop = 0;
 
     // --- общие с интерфейсом ---
     std::array<SongConfig, 2> cfg {};
@@ -187,11 +168,6 @@ private:
     std::array<std::atomic<int>, kLayers> aLayer {}, aFx {};
     std::array<std::atomic<double>, kLayers> aRecFrom {};
     std::atomic<float> aPeak { 0.0f };
-    std::atomic<bool> aClipPlaying { false };
-
-    // музыка интро: новую кладёт интерфейс, старую звуковой поток отдаёт обратно — освобождать ему нельзя
-    std::atomic<Clip*> clipIncoming { nullptr }, clipRetired { nullptr };
-    std::atomic<uint32_t> clipPlayReq { 0 }, clipStopReq { 0 };
 
     // --- фоновая обработка ---
     bool useWorker;

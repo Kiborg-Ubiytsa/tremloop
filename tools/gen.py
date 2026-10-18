@@ -4,7 +4,7 @@
 Источник правды — design/tokens.json и пиксельные карты design/pixel/*.json.
 Из них собираются:
   app/Source/Generated/Tokens.h           цвета обеих тем и размеры для JUCE
-  app/Source/Generated/Sprites.h          знак, вордмарк, иконки, кадры Джанго
+  app/Source/Generated/Sprites.h          знак, вордмарк, иконки, кадры Джанго, спрайты мини-игры
   design/brandbook/components/bundle.js   веб-компоненты брендбука с теми же картами
 
 Запуск:   python3 tools/gen.py           — перегенерировать
@@ -103,7 +103,7 @@ def cstr_rows(rows, indent="        "):
     return ",\n".join(f'{indent}"{r}"' for r in rows)
 
 
-def gen_sprites_h(logo, icons, django):
+def gen_sprites_h(logo, icons, django, game):
     out = [HEADER, "#pragma once\n", "namespace tl::sprites\n{"]
     out.append("    /** Пиксельная карта: строки одинаковой длины, '.' — прозрачный пиксель. */")
     out.append("    struct Bitmap\n    {\n        int w, h;\n        const char* const* rows;\n    };\n")
@@ -124,7 +124,10 @@ def gen_sprites_h(logo, icons, django):
     pose_names = list(django["poses"])
     for n in pose_names:
         bitmap("django" + n[:1].upper() + n[1:], django["poses"][n])
-    out.append(f"    constexpr int djangoFeetRow = {django['feet_row']};")
+    out.append(f"    constexpr int djangoFeetRow = {django['feet_row']};\n")
+    out.append("    // Мини-игра «Бегом на джем»: препятствия, пластинки, нота, лампа. Буквы — как у Джанго.")
+    for n, rows in game["sprites"].items():
+        bitmap("game" + n[:1].upper() + n[1:], rows)
     out.append("}\n")
     return "\n".join(out)
 
@@ -167,9 +170,10 @@ def main():
     logo = load(DESIGN / "pixel" / "logo.json")
     icons = load(DESIGN / "pixel" / "icons.json")
     django = load(DESIGN / "pixel" / "django.json")
+    game = load(DESIGN / "pixel" / "game.json")
     targets = {
         GENERATED / "Tokens.h": gen_tokens_h(tokens),
-        GENERATED / "Sprites.h": gen_sprites_h(logo, icons, django),
+        GENERATED / "Sprites.h": gen_sprites_h(logo, icons, django, game),
         DESIGN / "brandbook" / "components" / "bundle.js": gen_bundle_js(logo, icons, django),
     }
     stale = []

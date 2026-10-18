@@ -18,20 +18,6 @@ Engine::~Engine()
     quit.store (true);
     if (worker.joinable())
         worker.join();
-    delete clip;
-    delete clipIncoming.load();
-    delete clipRetired.load();
-}
-
-void Engine::setClip (std::unique_ptr<Clip> c)
-{
-    collectGarbage();
-    delete clipIncoming.exchange (c.release(), std::memory_order_acq_rel);   // прежняя так и не дошла до звука
-}
-
-void Engine::collectGarbage()
-{
-    delete clipRetired.exchange (nullptr, std::memory_order_acq_rel);
 }
 
 void Engine::prepare (double sr)
@@ -60,7 +46,7 @@ void Engine::prepare (double sr)
     chip.prepare (sampleRate);
     running = false;
     pending = Action::none;
-    countLeft = breakLeft = finaleLeft = pos = 0;
+    countLeft = breakLeft = finaleLeft = stopLeft = pos = 0;
     layer.fill (LayerState::empty);
     seamOn.fill (false);
     procOn.fill (false);
@@ -237,10 +223,19 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
     if (const uint32_t s = stopReq.load (std::memory_order_acquire); s != seenStop)
     {
         seenStop = s;
-        running = false;
         pending = Action::none;
-        countLeft = breakLeft = finaleLeft = 0;
-        for (int l = 0; l < kLayers; ++l) clearLayer (l);
+        if (running && countLeft == 0 && stopLeft == 0)
+        {
+            stopLen = stopLeft = std::max<int64_t> (1, (int64_t) (sampleRate * 0.05));   // гасим, потом чистим
+            for (int l = 0; l < kLayers; ++l)
+                if (layer[(size_t) l] == LayerState::rec) clearLayer (l);   // недописанный слой — сразу прочь
+        }
+        else if (stopLeft == 0)
+        {
+            running = false;
+            countLeft = breakLeft = finaleLeft = 0;
+            for (int l = 0; l < kLayers; ++l) clearLayer (l);
+        }
     }
     if (const uint32_t s = startReq.load (std::memory_order_acquire); s != seenStart)
     {
@@ -251,7 +246,7 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
     if (const uint32_t s = armReq.load (std::memory_order_acquire); s != seenArm)
     {
         seenArm = s;
-        if (running && finaleLeft == 0)
+        if (running && finaleLeft == 0 && stopLeft == 0)
         {
             pending = (Action) armType.load();
             pendingLayer = armLayer.load();
@@ -264,37 +259,11 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
     {
         seenCue = s;
         const auto c = (Cue) cueType.load();
-        if (c == Cue::jingle || c == Cue::fanfare || c == Cue::talk || c == Cue::talk2)
-            chip.trigger (c);   // звуки экранов играют всегда
+        if (c == Cue::jingle || c == Cue::fanfare || c == Cue::talk || c == Cue::talk2 || c == Cue::jump
+            || c == Cue::coin || c == Cue::point || c == Cue::crash)
+            chip.trigger (c);   // звуки экранов и игры играют всегда
         else cue (c);
     }
-
-    // музыка интро: подменяем, только когда интерфейс забрал прошлую старую
-    if (clipRetired.load (std::memory_order_acquire) == nullptr)
-        if (Clip* c = clipIncoming.exchange (nullptr, std::memory_order_acq_rel))
-        {
-            clipRetired.store (clip, std::memory_order_release);
-            clip = c;
-            clipPos = -1.0;
-        }
-    if (const uint32_t s = clipPlayReq.load (std::memory_order_acquire); s != seenClipPlay)
-    {
-        seenClipPlay = s;
-        if (clip != nullptr && clip->frames() > 1)
-        {
-            clipPos = 0.0;
-            clipGain = 1.0f;
-            clipFade = 0.0f;
-        }
-    }
-    if (const uint32_t s = clipStopReq.load (std::memory_order_acquire); s != seenClipStop)
-    {
-        seenClipStop = s;
-        if (clipPos >= 0.0)
-            clipFade = (float) (1.0 / (0.4 * sampleRate));
-    }
-    const double clipStep = clip != nullptr ? clip->sampleRate / sampleRate : 1.0;
-    const int64_t clipFrames = clip != nullptr ? clip->frames() : 0;
 
     const bool metro = metronomeOn.load (std::memory_order_relaxed);
     const bool monitor = monitorOn.load (std::memory_order_relaxed);
@@ -327,7 +296,7 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
             else
             {
                 const bool barEdge = pos % barLen == 0;
-                if (pos % spb == 0 && metro && finaleLeft == 0)
+                if (pos % spb == 0 && metro && finaleLeft == 0 && stopLeft == 0)
                     chip.trigger (barEdge ? Cue::metroOne : Cue::metro);
                 if (pending != Action::none && finaleLeft == 0 && recordingLayer() < 0)
                 {
@@ -373,7 +342,18 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
                     }
                 }
 
-                if (breakLeft > 0)
+                if (stopLeft > 0)
+                {
+                    y += loops * (float) stopLeft / (float) stopLen;
+                    if (--stopLeft == 0)
+                    {
+                        running = false;            // остановили снаружи: смена песни или сброс
+                        pending = Action::none;
+                        countLeft = breakLeft = finaleLeft = 0;
+                        for (int l = 0; l < kLayers; ++l) clearLayer (l);
+                    }
+                }
+                else if (breakLeft > 0)
                     --breakLeft;
                 else if (finaleLeft > 0)
                 {
@@ -400,31 +380,9 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
         }
 
         y += chip.next();
-
-        float cl = 0.0f, cr = 0.0f;
-        if (clipPos >= 0.0)
-        {
-            const auto i0 = (int64_t) clipPos;
-            if (i0 + 1 >= clipFrames)
-                clipPos = -1.0;
-            else
-            {
-                const float fr = (float) (clipPos - (double) i0);
-                const auto a = (size_t) i0;
-                cl = (clip->left[a] + (clip->left[a + 1] - clip->left[a]) * fr) * clipGain;
-                cr = (clip->right[a] + (clip->right[a + 1] - clip->right[a]) * fr) * clipGain;
-                clipPos += clipStep;
-                if (clipFade > 0.0f && (clipGain -= clipFade) <= 0.0f)
-                    clipPos = -1.0;
-            }
-        }
+        outL[i] = y;
         if (outR != nullptr)
-        {
-            outL[i] = y + cl;
-            outR[i] = y + cr;
-        }
-        else
-            outL[i] = y + 0.5f * (cl + cr);
+            outR[i] = y;
     }
 
     // фоновому потоку — сколько уже записано: эти сэмплы он может читать
@@ -467,7 +425,6 @@ void Engine::publish() noexcept
         aFx[l].store (fxs);
     }
     aPeak.store (peak);
-    aClipPlaying.store (clipPos >= 0.0);
 }
 
 Engine::View Engine::view() const noexcept
@@ -496,7 +453,6 @@ Engine::View Engine::view() const noexcept
     v.executed = (Action) aExecuted.load();
     v.executedSeq = aExecSeq.load();
     v.inputPeak = aPeak.load();
-    v.clipPlaying = aClipPlaying.load();
     return v;
 }
 

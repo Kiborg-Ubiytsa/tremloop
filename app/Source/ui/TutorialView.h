@@ -10,13 +10,13 @@ namespace tl
     Обучение при первом запуске: Джанго рассказывает, как играть, в окне диалога в духе приставки.
     Окно поверх сцены: всё вокруг притушено шахматкой, нужная часть экрана подсвечена латунной рамкой.
     Управление то же, что на сцене: тап — дальше, держать — назад. Два шага ждут настоящего тапа и удержания.
-    Esc — пропустить. Снова открыть — клавиша H.
+    Esc — пропустить. Снова открыть — кнопка «?» или клавиша H. Клик мышью — то же, что тап.
 */
 class TutorialView final : public juce::Component, private juce::Timer
 {
 public:
     /** Что подсвечивать на сцене. */
-    enum class Target { none, header, now, layers, setlist, key };
+    enum class Target { none, header, now, layers, setlist, song, key };
 
     TutorialView (Theme& theme, std::function<juce::Rectangle<int> (Target)> targetRect);
 

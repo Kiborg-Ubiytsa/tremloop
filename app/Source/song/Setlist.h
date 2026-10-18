@@ -28,7 +28,7 @@ struct Song
 
 /**
     Сет-лист: ~/Library/Application Support/TREMOLOOP/setlist.json.
-    Файл правится руками (кнопка «Песни» открывает его), приложение подхватывает изменения само.
+    Правится в редакторе приложения (кнопка «Править») или руками в файле — приложение подхватывает изменения само.
 */
 class Setlist
 {
@@ -39,6 +39,15 @@ public:
     int size() const noexcept { return list.size(); }
     const Song& operator[] (int i) const { return list.getReference (juce::jlimit (0, list.size() - 1, i)); }
     Song& edit (int i) { return list.getReference (juce::jlimit (0, list.size() - 1, i)); }
+
+    /** Вставить песню на место at (или в конец). Возвращает её номер. */
+    int add (const Song& s, int at = -1);
+    /** Убрать песню; последнюю не убирает — без песен сет-листа нет. */
+    void remove (int i);
+    /** Переставить песню с места from на место to. */
+    void move (int from, int to);
+    /** Новая песня: темп 180, 8 тактов, бас и помпа. */
+    static Song blank();
 
     void save();
     /** Перечитать, если файл менялся снаружи. true — перечитан. */
