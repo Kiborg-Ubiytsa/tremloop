@@ -163,14 +163,14 @@ void TutorialView::hold()
 void TutorialView::timerCallback()
 {
     layout();
-    // голос: по слогу на каждые две буквы, тон чередуется
+    // голос: слог на каждые три буквы, тон чередуется
     const int r = revealed();
     for (; lastBlip < r; ++lastBlip)
     {
         if (glyphs.getGlyph (lastBlip).isWhitespace())
             continue;
-        if (syllable++ % 2 == 0 && onSound)
-            onSound ((syllable / 2) % 2 ? Sound::blipHigh : Sound::blipLow);
+        if (syllable++ % 3 == 0 && onSound)
+            onSound ((syllable / 3) % 2 ? Sound::blipHigh : Sound::blipLow);
     }
     repaint();
 }
