@@ -198,6 +198,30 @@ namespace tl::sprites
     };
     inline constexpr Bitmap iconSpace { 8, 8, iconSpaceRows };
 
+    inline constexpr const char* iconUpRows[] = {
+        "...##...",
+        "..####..",
+        ".######.",
+        "########",
+        "...##...",
+        "...##...",
+        "...##...",
+        "...##..."
+    };
+    inline constexpr Bitmap iconUp { 8, 8, iconUpRows };
+
+    inline constexpr const char* iconDownRows[] = {
+        "...##...",
+        "...##...",
+        "...##...",
+        "...##...",
+        "########",
+        ".######.",
+        "..####..",
+        "...##..."
+    };
+    inline constexpr Bitmap iconDown { 8, 8, iconDownRows };
+
     // Джанго: 16×24, лицом вправо, ноги на строке 22.
     // Буквы: K — dj-hair, H — dj-shine, F — dj-skin, S — dj-suit, W — dj-shirt, E — dj-ember, B — dj-wood, b — dj-wood-edge, . — прозрачный
     inline constexpr const char* djangoIdle0Rows[] = {
@@ -508,5 +532,152 @@ namespace tl::sprites
     };
     inline constexpr Bitmap djangoBonk { 16, 24, djangoBonkRows };
 
+    inline constexpr const char* djangoDuckRows[] = {
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "......KKKKKK....",
+        "....KKKKKKHHKK..",
+        "...KKKKKKKKFFFK.",
+        "...KKKFFFKKFFFF.",
+        "....KFFFFFKKKKF.",
+        ".....FFFFFFFFWWE",
+        "..BBBSSWKKWSS..K",
+        ".BBBBBSSSWSSSSbK",
+        "BBBBKFBbbbSSSSb.",
+        "BBBBBBBbSSSSSS..",
+        ".BBBBBbbSSSSSS..",
+        "..bbbb.SSS.SSS..",
+        "......SSS..SSSK.",
+        ".....KKKK.KKKK..",
+        "................"
+    };
+    inline constexpr Bitmap djangoDuck { 16, 24, djangoDuckRows };
+
     constexpr int djangoFeetRow = 22;
+
+    // Мини-игра «Бегом на джем»: препятствия, пластинки, нота, лампа. Буквы — как у Джанго.
+    inline constexpr const char* gameStandRows[] = {
+        "SSSSSSSSSS",
+        "SWWWWWWWWS",
+        "SWKWKKWKWS",
+        "SWWWWWWWWS",
+        "SWKKWKWKWS",
+        "SSSSSSSSSS",
+        "....SS....",
+        "....SS....",
+        "....SS....",
+        "....SS....",
+        "....SS....",
+        "....SS....",
+        "...SSSS...",
+        "..SS..SS..",
+        ".SS....SS."
+    };
+    inline constexpr Bitmap gameStand { 10, 15, gameStandRows };
+
+    inline constexpr const char* gameAmpRows[] = {
+        "...SSSSSS...",
+        "...S....S...",
+        "SSSSSSSSSSSS",
+        "SBBBBBBBBBBS",
+        "SBbBbBbBbBbS",
+        "SBBbBbBbBbBS",
+        "SBbBbBbBbBbS",
+        "SBBBBBBBBBBS",
+        "SWSESWSSSSSS",
+        "SSSSSSSSSSSS"
+    };
+    inline constexpr Bitmap gameAmp { 12, 10, gameAmpRows };
+
+    inline constexpr const char* gameDomraCaseRows[] = {
+        "....SSSSSS........",
+        "..SSBBBBBBSS......",
+        ".SBBBBBBBBBBSSSSSS",
+        "SBBBBBEBBBBBBBBBBS",
+        ".SBBBBBBBBBBSSSSSS",
+        "..SSBBBBBBSS......",
+        "....SSSSSS........"
+    };
+    inline constexpr Bitmap gameDomraCase { 18, 7, gameDomraCaseRows };
+
+    inline constexpr const char* gameMicRows[] = {
+        "..SSS..",
+        ".SWWWS.",
+        ".SWHWS.",
+        ".SWWWS.",
+        "..SSS..",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "...S...",
+        "..SSS..",
+        ".SS.SS.",
+        "SS...SS"
+    };
+    inline constexpr Bitmap gameMic { 7, 19, gameMicRows };
+
+    inline constexpr const char* gameDisc0Rows[] = {
+        "...SSS...",
+        ".SSKKKSS.",
+        ".SKSSSKS.",
+        "SKSSSSSKS",
+        "SKSSESSKS",
+        "SKSSSSSKS",
+        ".SKSSSKS.",
+        ".SSKKKSS.",
+        "...SSS..."
+    };
+    inline constexpr Bitmap gameDisc0 { 9, 9, gameDisc0Rows };
+
+    inline constexpr const char* gameDisc1Rows[] = {
+        "...SSS...",
+        ".SSKKKSW.",
+        ".SKSSSKS.",
+        "SKSSSSSKS",
+        "SKSSESSKS",
+        "SKSSSSSKS",
+        ".SKSSSKS.",
+        ".WSKKKSS.",
+        "...SSS..."
+    };
+    inline constexpr Bitmap gameDisc1 { 9, 9, gameDisc1Rows };
+
+    inline constexpr const char* gameNoteRows[] = {
+        "...####.",
+        "...#..##",
+        "...#....",
+        "...#....",
+        "...#....",
+        ".###....",
+        "####....",
+        ".##....."
+    };
+    inline constexpr Bitmap gameNote { 8, 8, gameNoteRows };
+
+    inline constexpr const char* gameLampRows[] = {
+        "...##...",
+        "...##...",
+        "...##...",
+        "...##...",
+        "..####..",
+        ".######.",
+        "########",
+        "..#..#.."
+    };
+    inline constexpr Bitmap gameLamp { 8, 8, gameLampRows };
+
 }

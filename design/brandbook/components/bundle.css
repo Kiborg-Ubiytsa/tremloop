@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&family=IBM+Plex+Mono:wght@500;600&display=swap");
 
 /* TREMOLOOP — компоненты. Все цвета, отступы и толщины берутся из токенов. */
 
@@ -7,8 +7,9 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-text);
-  font-size: 18px;
+  font-size: 16px;
   line-height: 24px;
+  font-weight: 500;
 }
 
 /* ---------- примитивы ---------- */
@@ -113,7 +114,7 @@ body {
 .tl-beat__num.is-flash { color: var(--brass); }
 .tl-beat__sep { color: var(--ink-dim); }
 .tl-beat__row { display: flex; gap: 8px; }
-.tl-beat__cell { width: 32px; height: 32px; background: var(--well); box-sizing: border-box; }
+.tl-beat__cell { width: 32px; height: 32px; background: var(--brick); box-sizing: border-box; }
 .tl-beat__cell.is-one { box-shadow: inset 0 0 0 4px var(--frame); }
 .tl-beat__cell.is-now { background: var(--brass); box-shadow: none; }
 .tl-beat__label { color: var(--ink-dim); }
@@ -127,7 +128,7 @@ body {
   font-family: var(--font-pixel); font-size: 16px; -webkit-font-smoothing: none; font-smooth: never;
   margin-right: 8px;
 }
-.tl-kv__tile { position: relative; flex: 1 1 0; min-width: 16px; height: 32px; background: var(--well); overflow: hidden; }
+.tl-kv__tile { position: relative; flex: 1 1 0; min-width: 16px; height: 32px; background: var(--brick); overflow: hidden; }
 .tl-kv__fill { position: absolute; inset: 0 auto 0 0; background: var(--neon); }
 .tl-kv--rec .tl-kv__fill { background: var(--velvet); }
 .tl-kv--armed .tl-kv__sec + .tl-kv__tile, .tl-kv--armed .tl-kv__row > .tl-kv__tile:first-child { box-shadow: inset 0 0 0 4px var(--brass); }
@@ -178,11 +179,11 @@ body {
 .tl-space__key { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--brass); }
 .tl-space__cue { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .tl-space__label { color: var(--ink-dim); }
-.tl-space__text { font-family: var(--font-text); font-size: 32px; line-height: 40px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.tl-space__text { font-family: var(--font-text); font-size: 28px; line-height: 36px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .tl-space__wait { color: var(--brass); }
 .tl-space__hold { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; color: var(--ink-dim); text-align: right; }
 .tl-space__bar { display: flex; gap: 4px; }
-.tl-space__seg { width: 12px; height: 16px; background: var(--well); }
+.tl-space__seg { width: 12px; height: 16px; background: var(--brick); }
 .tl-space__seg.is-on { background: var(--brass); }
 
 /* ---------- SetlistRow ---------- */
@@ -209,7 +210,7 @@ body {
 /* ---------- LevelMeter ---------- */
 .tl-meter { display: inline-flex; align-items: center; gap: 12px; }
 .tl-meter__bar { display: flex; gap: 4px; }
-.tl-meter__seg { width: 8px; height: 24px; background: var(--well); }
+.tl-meter__seg { width: 8px; height: 24px; background: var(--brick); }
 .tl-meter__seg.is-on { background: var(--neon); }
 .tl-meter__seg.is-hot.is-on { background: var(--brass); }
 .tl-meter__seg.is-clip.is-on { background: var(--velvet); }

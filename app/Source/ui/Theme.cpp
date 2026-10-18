@@ -6,29 +6,49 @@
 
 namespace tl
 {
+juce::String upper (const juce::String& s)
+{
+    juce::String out;
+    for (auto p = s.getCharPointer(); ! p.isEmpty();)
+    {
+        juce::juce_wchar c = p.getAndAdvance();
+        if (c >= 'a' && c <= 'z') c -= 32;
+        else if (c >= 0x430 && c <= 0x44f) c -= 0x20;
+        else if (c == 0x451) c = 0x401;
+        out += c;
+    }
+    return out;
+}
+
+juce::String lower (const juce::String& s)
+{
+    juce::String out;
+    for (auto p = s.getCharPointer(); ! p.isEmpty();)
+    {
+        juce::juce_wchar c = p.getAndAdvance();
+        if (c >= 'A' && c <= 'Z') c += 32;
+        else if (c >= 0x410 && c <= 0x42f) c += 0x20;
+        else if (c == 0x401) c = 0x451;
+        out += c;
+    }
+    return out;
+}
+
 namespace
 {
-    juce::Typeface::Ptr pressStart()
+   #if TL_HAS_FONTS
+    juce::Typeface::Ptr load (const char* data, int size)
     {
-       #if TL_HAS_FONTS
-        static juce::Typeface::Ptr tf = juce::Typeface::createSystemTypefaceFor (BinaryData::PressStart2P_ttf,
-                                                                                  (size_t) BinaryData::PressStart2P_ttfSize);
-        return tf;
-       #else
-        return nullptr;
-       #endif
+        return juce::Typeface::createSystemTypefaceFor (data, (size_t) size);
     }
-
-    juce::Typeface::Ptr pixelify()
-    {
-       #if TL_HAS_FONTS
-        static juce::Typeface::Ptr tf = juce::Typeface::createSystemTypefaceFor (BinaryData::PixelifySans_ttf,
-                                                                                  (size_t) BinaryData::PixelifySans_ttfSize);
-        return tf;
-       #else
-        return nullptr;
-       #endif
-    }
+    juce::Typeface::Ptr pressStart() { static auto tf = load (BinaryData::PressStart2P_ttf, BinaryData::PressStart2P_ttfSize); return tf; }
+    juce::Typeface::Ptr plex() { static auto tf = load (BinaryData::PlexMono_ttf, BinaryData::PlexMono_ttfSize); return tf; }
+    juce::Typeface::Ptr plexBold() { static auto tf = load (BinaryData::PlexMonoBold_ttf, BinaryData::PlexMonoBold_ttfSize); return tf; }
+   #else
+    juce::Typeface::Ptr pressStart() { return nullptr; }
+    juce::Typeface::Ptr plex() { return nullptr; }
+    juce::Typeface::Ptr plexBold() { return nullptr; }
+   #endif
 }
 
 juce::Font Theme::pixel (float size)
@@ -40,9 +60,9 @@ juce::Font Theme::pixel (float size)
 
 juce::Font Theme::text (float size, bool semibold)
 {
-    if (auto tf = pixelify())
+    if (auto tf = semibold ? plexBold() : plex())
         return juce::Font (juce::FontOptions (tf).withPointHeight (size));
-    return juce::Font (juce::FontOptions (juce::Font::getDefaultSansSerifFontName(), size,
+    return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), size,
                                           semibold ? juce::Font::bold : juce::Font::plain));
 }
 
@@ -52,6 +72,7 @@ namespace px
     {
         g.setColour (c);
         const int x = r.getX(), y = r.getY(), w = r.getWidth(), h = r.getHeight();
+        if (w <= 0 || h <= 0) return;
         if (notch <= 0) { g.fillRect (r); return; }
         if (notch <= 4)
         {
@@ -138,7 +159,36 @@ namespace px
     {
         g.setColour (c);
         g.setFont (Theme::pixel (size));
-        g.drawText (s.toUpperCase(), r, j, false);
+        g.drawText (upper (s), r, j, true);
+    }
+
+    void text (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, float size, juce::Colour c,
+               juce::Justification j, bool semibold, int maxLines)
+    {
+        g.setColour (c);
+        g.setFont (Theme::text (size, semibold));
+        if (maxLines <= 1) g.drawText (s, r, j, true);
+        else g.drawFittedText (s, r, j, maxLines, 1.0f);
+    }
+
+    void stars (juce::Graphics& g, int cx, int cy, int s, double phase, juce::Colour c)
+    {
+        g.setColour (c);
+        const double ang = phase * juce::MathConstants<double>::pi * 4.0;
+        for (int k = 0; k < 2; ++k)
+        {
+            const int sx = cx + (int) std::lround (std::cos (ang + k * juce::MathConstants<double>::pi) * 7.0) * s;
+            const int sy = cy + (int) std::lround (std::sin (ang + k * juce::MathConstants<double>::pi) * 2.0) * s;
+            g.fillRect (sx, sy - s, s, 3 * s);
+            g.fillRect (sx - s, sy, 3 * s, s);
+        }
+    }
+
+    void button (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& s, bool on, const tokens::Palette& p)
+    {
+        notched (g, r, 4, on ? p.brassLedge : p.wellLedge);
+        notched (g, r.withTrimmedBottom (4), 4, on ? p.brass : p.well);
+        label (g, s, r.withTrimmedBottom (4), 16.0f, on ? p.onBrass : p.ink, juce::Justification::centred);
     }
 }
 } // namespace tl

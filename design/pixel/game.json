@@ -1,0 +1,118 @@
+{
+ "_legend": {
+  "K": "dj-hair",
+  "H": "dj-shine",
+  "F": "dj-skin",
+  "S": "dj-suit",
+  "W": "dj-shirt",
+  "E": "dj-ember",
+  "B": "dj-wood",
+  "b": "dj-wood-edge",
+  "#": "одноцветная карта (цвет задаёт код)",
+  ".": "прозрачный"
+ },
+ "_note": "Мини-игра «Бегом на джем». Препятствия стоят на полу (низ карты — пол), пластинки летают. Размеры в арт-пикселях.",
+ "sprites": {
+  "stand": [
+   "SSSSSSSSSS",
+   "SWWWWWWWWS",
+   "SWKWKKWKWS",
+   "SWWWWWWWWS",
+   "SWKKWKWKWS",
+   "SSSSSSSSSS",
+   "....SS....",
+   "....SS....",
+   "....SS....",
+   "....SS....",
+   "....SS....",
+   "....SS....",
+   "...SSSS...",
+   "..SS..SS..",
+   ".SS....SS."
+  ],
+  "amp": [
+   "...SSSSSS...",
+   "...S....S...",
+   "SSSSSSSSSSSS",
+   "SBBBBBBBBBBS",
+   "SBbBbBbBbBbS",
+   "SBBbBbBbBbBS",
+   "SBbBbBbBbBbS",
+   "SBBBBBBBBBBS",
+   "SWSESWSSSSSS",
+   "SSSSSSSSSSSS"
+  ],
+  "domraCase": [
+   "....SSSSSS........",
+   "..SSBBBBBBSS......",
+   ".SBBBBBBBBBBSSSSSS",
+   "SBBBBBEBBBBBBBBBBS",
+   ".SBBBBBBBBBBSSSSSS",
+   "..SSBBBBBBSS......",
+   "....SSSSSS........"
+  ],
+  "mic": [
+   "..SSS..",
+   ".SWWWS.",
+   ".SWHWS.",
+   ".SWWWS.",
+   "..SSS..",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "...S...",
+   "..SSS..",
+   ".SS.SS.",
+   "SS...SS"
+  ],
+  "disc0": [
+   "...SSS...",
+   ".SSKKKSS.",
+   ".SKSSSKS.",
+   "SKSSSSSKS",
+   "SKSSESSKS",
+   "SKSSSSSKS",
+   ".SKSSSKS.",
+   ".SSKKKSS.",
+   "...SSS..."
+  ],
+  "disc1": [
+   "...SSS...",
+   ".SSKKKSW.",
+   ".SKSSSKS.",
+   "SKSSSSSKS",
+   "SKSSESSKS",
+   "SKSSSSSKS",
+   ".SKSSSKS.",
+   ".WSKKKSS.",
+   "...SSS..."
+  ],
+  "note": [
+   "...####.",
+   "...#..##",
+   "...#....",
+   "...#....",
+   "...#....",
+   ".###....",
+   "####....",
+   ".##....."
+  ],
+  "lamp": [
+   "...##...",
+   "...##...",
+   "...##...",
+   "...##...",
+   "..####..",
+   ".######.",
+   "########",
+   "..#..#.."
+  ]
+ }
+}
