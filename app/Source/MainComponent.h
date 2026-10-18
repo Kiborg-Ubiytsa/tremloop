@@ -5,8 +5,8 @@
 #include "Settings.h"
 #include "audio/Engine.h"
 #include "song/Setlist.h"
+#include "ui/AudioView.h"
 #include "ui/EditorView.h"
-#include "ui/GameView.h"
 #include "ui/IntroView.h"
 #include "ui/StageView.h"
 #include "ui/Theme.h"
@@ -15,15 +15,23 @@
 
 namespace tl
 {
-/**
-    Окно приложения: звук через AudioAppComponent, сценарий песни, опрос пробела, экраны поверх сцены
-    (интро, обучение, редактор, игра, конец сета) и окно «точно?».
+/** Свой менеджер звука — базовый класс раньше AudioAppComponent, чтобы жить дольше него. */
+struct AudioDevicesHolder
+{
+    juce::AudioDeviceManager audioDevices;
+};
 
-    Пробел — главный вход на сцене: тап — следующая реплика, держать 0,8 с — назад. Всё остальное есть
-    кнопками и клавишами. То, что во время игры остановит петлю (смена песни, сброс), спрашивает «точно?»:
-    ответить можно мышью или Enter, пробелом — нельзя, чтобы не сбить сет пальцем ноги.
+/**
+    Окно приложения: звук, сценарий песни, опрос пробела, экраны поверх сцены (интро, обучение, редактор,
+    звук, конец сета) и окно «точно?».
+
+    Пробел — главный вход на сцене: тап — следующая реплика, держать 0,8 с — назад. То, что во время игры
+    сбивает сет (смена песни, сброс), спрашивает «точно?»: ответ — мышью или Enter, пробелом — нельзя.
+
+    Звук открывается после показа окна и никогда не берёт вход у Bluetooth-наушников (см. audio/Devices.h).
 */
-class MainComponent final : public juce::AudioAppComponent,
+class MainComponent final : private AudioDevicesHolder,
+                            public juce::AudioAppComponent,
                             private juce::Timer,
                             private juce::ChangeListener
 {
@@ -42,6 +50,9 @@ private:
     void timerCallback() override;
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
+    void openAudio();
+    void keepInputSafe();
+
     // сценарий песни
     void onTap();
     void onBack();
@@ -52,7 +63,6 @@ private:
     void requestSong (int index);
     void restartSong();
     void restartSet (bool ask);
-    void editSong (double bpmDelta, int barsDelta);
     void ask (const juce::String& question, const juce::String& okLabel, std::function<void()> ok);
     void closeConfirm();
 
@@ -63,17 +73,16 @@ private:
     void closeTutorial();
     void openEditor();
     void closeEditor (int selected);
-    void openGame();
-    void closeGame();
+    void openAudioSettings();
+    void closeAudioSettings();
     void showSetEnd (bool show);
-    bool covered() const { return intro != nullptr || editor != nullptr || game != nullptr || setEnd != nullptr; }
+    bool covered() const { return intro != nullptr || editor != nullptr || audioView != nullptr || setEnd != nullptr; }
     bool overlay() const { return covered() || tutorial != nullptr; }
     template <typename T> void retire (std::unique_ptr<T>& c);
 
     void toggleTheme();
-    void hint (const juce::String& text, bool error = true);
+    void hint (const juce::String& text, bool error = true, double seconds = 2.5);
     bool blockedWhileRunning (const juce::String& what);
-    void openAudioSettings();
     void openSetlistFile();
     static double now();
 
@@ -89,12 +98,14 @@ private:
     std::unique_ptr<SetEndView> setEnd;
     std::unique_ptr<TutorialView> tutorial;
     std::unique_ptr<EditorView> editor;
-    std::unique_ptr<GameView> game;
+    std::unique_ptr<AudioView> audioView;
     std::unique_ptr<ConfirmView> confirm;
     std::vector<std::unique_ptr<juce::Component>> gone;   // ушедшие экраны: удаляем на следующем кадре
     std::unique_ptr<juce::TooltipWindow> tips;
     std::vector<float> scratch;
     std::atomic<bool> hasInput { false };
+    bool audioOpened = false, audioConfirmed = false;
+    int audioTier = 0;                                    // 0 — как обычно, 1 — без входа, 2 — без звука
 
     int songIndex = 0;
     std::vector<bool> played;                             // какие песни сета уже сыграны до финала
@@ -105,7 +116,7 @@ private:
     juce::String hintText;
     double hintUntil = 0.0;
 
-    bool spaceDown = false, holdFired = false;
+    bool spaceDown = false, holdFired = false, duckDown = false;
     double spaceDownAt = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

@@ -19,6 +19,8 @@ public:
     void update (const Engine::View& v, double nowSeconds);
     void paint (juce::Graphics& g, juce::Rectangle<int> area, const tokens::Palette& p, int scale = 4);
     void setReducedMotion (bool r) noexcept { reduce = r; }
+    /** Нельзя: «ушибся» — поза, дрожь и две звёздочки над головой. */
+    void error() { fire (React::error, 2.0); }
     /** Пока Джанго летит в интро на своё место, сцена его не рисует. */
     void setHidden (bool h) noexcept { hidden = h; }
 
@@ -26,7 +28,7 @@ public:
     static juce::Point<int> homeTopLeft (juce::Rectangle<int> area, int scale = 4);
 
 private:
-    enum class React { none, rec, closed, brk, undo, fin };
+    enum class React { none, rec, closed, brk, undo, fin, error };
     struct Note { int dx; double born; int colour; };   // 0 неон, 1 бархат, 2 латунь
     struct Puff { int x, y; double born; int dir; };
 

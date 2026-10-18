@@ -9,7 +9,17 @@ public:
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override { return false; }
 
-    void initialise (const juce::String&) override { window = std::make_unique<Window> (getApplicationName()); }
+    void initialise (const juce::String&) override
+    {
+        // упали — пишем, где: ~/Library/Application Support/TREMOLOOP/crash.log
+        juce::SystemStats::setApplicationCrashHandler ([] (void*)
+        {
+            const auto log = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                                 .getChildFile ("Application Support").getChildFile ("TREMOLOOP").getChildFile ("crash.log");
+            log.appendText (juce::Time::getCurrentTime().toString (true, true) + "\n" + juce::SystemStats::getStackBacktrace() + "\n");
+        });
+        window = std::make_unique<Window> (getApplicationName());
+    }
     void shutdown() override { window = nullptr; }
     void systemRequestedQuit() override { quit(); }
     void anotherInstanceStarted (const juce::String&) override {}

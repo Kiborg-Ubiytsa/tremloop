@@ -17,7 +17,9 @@ target_sources (Tremoloop PRIVATE
     Source/ui/TutorialView.cpp
     Source/ui/Widgets.cpp
     Source/ui/EditorView.cpp
-    Source/ui/GameView.cpp)
+    Source/ui/GameStrip.cpp
+    Source/ui/AudioView.cpp
+    Source/audio/Devices.cpp)
 
 target_include_directories (Tremoloop PRIVATE Source)
 

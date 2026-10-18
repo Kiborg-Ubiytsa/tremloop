@@ -302,6 +302,32 @@
    "....SSS..SSSKKK.",
    "...KKKK..KKKK...",
    "................"
+  ],
+  "duck": [
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "................",
+   "......KKKKKK....",
+   "....KKKKKKHHKK..",
+   "...KKKKKKKKFFFK.",
+   "...KKKFFFKKFFFF.",
+   "....KFFFFFKKKKF.",
+   ".....FFFFFFFFWWE",
+   "..BBBSSWKKWSS..K",
+   ".BBBBBSSSWSSSSbK",
+   "BBBBKFBbbbSSSSb.",
+   "BBBBBBBbSSSSSS..",
+   ".BBBBBbbSSSSSS..",
+   "..bbbb.SSS.SSS..",
+   "......SSS..SSSK.",
+   ".....KKKK.KKKK..",
+   "................"
   ]
  }
 }

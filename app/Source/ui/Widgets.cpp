@@ -160,8 +160,8 @@ void styleTextField (juce::TextEditor& ed, const tokens::Palette& p, int maxChar
 
 ConfirmView::ConfirmView (Theme& t, const juce::String& q, const juce::String& okLabel, std::function<void()> onOk)
     : theme (t), question (q), ok (std::move (onOk)),
-      yes (t, okLabel, txt ("Да — Enter"), PixelButton::Style::primary),
-      no (t, txt ("Отмена"), txt ("Нет — Esc")),
+      yes (t, okLabel, "Enter", PixelButton::Style::primary),
+      no (t, txt ("Отмена"), "Esc"),
       openedAt (nowSec())
 {
     setWantsKeyboardFocus (false);
@@ -216,8 +216,6 @@ void ConfirmView::paint (juce::Graphics& g)
     px::label (g, txt ("Точно?"), in.removeFromTop (24), 16.0f, p.brass);
     in.removeFromTop (8);
     px::text (g, question, in.removeFromTop (56), 16.0f, p.ink, juce::Justification::topLeft, false, 2);
-    auto hintRow = in.removeFromBottom (44);
-    px::text (g, txt ("ENTER — ДА · ESC — НЕТ"), hintRow, 13.0f, p.inkDim, juce::Justification::centredLeft, true);
     // сколько осталось до «передумал»: восемь сегментов
     const double left = juce::jlimit (0.0, 1.0, 1.0 - (nowSec() - openedAt) / 12.0);
     const int on = (int) std::ceil (left * 8.0);

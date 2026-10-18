@@ -187,13 +187,15 @@ void DjangoStage::paint (juce::Graphics& g, juce::Rectangle<int> area, const tok
     else if (react == React::brk) name = ((int) (t * 4) % 2) ? "strum1" : "strum0";
     else if (react == React::closed) name = ((int) (t * 6) % 2) ? "strum1" : "strum0";
     else if (react == React::undo) { flip = true; name = reduce ? "idle0" : runFrames[(int) (t * 6) % 3]; }
+    else if (react == React::error) name = "bonk";
     else if (air > 0) name = "jump";
     else if (playing) name = reduce ? "idle0" : runFrames[(int) (absBeats * 3) % 3];
     else if (v.pending != Action::none || v.countIn) name = "look";
     else name = ((int) absBeats % 2) ? "idle1" : "idle0";
     const auto& b = *pose (name);
 
-    const int x = playing ? head - 8 : L + 4;
+    const int shake = react == React::error && ! reduce ? (((int) (t * 12) % 2) ? 1 : -1) : 0;
+    const int x = (playing ? head - 8 : L + 4) + shake;
     const int y = ground - 23 - air;
 
     // луч прожектора в брейке — дизеринг 25 %
@@ -247,6 +249,10 @@ void DjangoStage::paint (juce::Graphics& g, juce::Rectangle<int> area, const tok
                 if (note8[q][w] == '#') fill (c, nx + w, ny + q, 1, 1);
     }
     notes.swap (keep);
+
+    // звёздочки после ошибки
+    if (react == React::error && ! reduce)
+        px::stars (g, ox + (x + 8) * s, oy + (y + 1) * s, s, t / 3.0, p.brass);
 
     // «!» — нажатие принято, ждём долю
     if (v.pending != Action::none && v.running && (reduce || ((int) (absBeats * 2) % 2) == 0))

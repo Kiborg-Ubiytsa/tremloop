@@ -1,10 +1,12 @@
 #include "MainComponent.h"
 
+#include "audio/Devices.h"
+
 namespace tl
 {
 double MainComponent::now() { return juce::Time::getMillisecondCounterHiRes() * 0.001; }
 
-MainComponent::MainComponent()
+MainComponent::MainComponent() : juce::AudioAppComponent (audioDevices)
 {
     theme.setDay (settings.flag ("dayTheme", false));
     look.refresh();
@@ -14,10 +16,6 @@ MainComponent::MainComponent()
     songIndex = juce::jlimit (0, juce::jmax (0, setlist.size() - 1), settings.number ("song", 0));
     played.assign ((size_t) setlist.size(), false);
     engine.configure (setlist[songIndex].config());
-
-    // своей музыки интро больше нет: если файл остался с прошлой сборки — убираем
-    for (const auto& f : setlist.file().getParentDirectory().findChildFiles (juce::File::findFiles, false, "intro.*"))
-        f.deleteFile();
 
     addAndMakeVisible (stage);
     stage.setMouseClickGrabsKeyboardFocus (false);
@@ -30,12 +28,16 @@ MainComponent::MainComponent()
     stage.onEdit = [this] { openEditor(); };
     stage.onTap = [this] { if (! overlay()) onTap(); };
     stage.onBack = [this] { if (! overlay()) onBack(); };
-    stage.onDjango = [this] { openGame(); };
-    stage.onRestartSong = [this] { restartSong(); };
+    stage.onDjango = [this]
+    {
+        if (engine.view().running || overlay()) return;
+        closeConfirm();
+        stage.startGame (settings.number ("gameBest", 0));
+    };
+    stage.onGameSound = [this] (Cue c) { engine.playCue (c); };
+    stage.onGameBest = [this] (int best) { settings.set ("gameBest", best); };
     stage.onRestartSet = [this] { restartSet (true); };
-    stage.onStepSong = [this] (int d) { requestSong (songIndex + d); };
     stage.onPickSong = [this] (int i) { requestSong (i); };
-    stage.onEditSong = [this] (double bpm, int bars) { editSong (bpm, bars); };
 
     tips = std::make_unique<juce::TooltipWindow> (this, 600);
     startIntro();
@@ -43,31 +45,89 @@ MainComponent::MainComponent()
     setWantsKeyboardFocus (true);
     setSize (1470, 956);
 
-    const auto saved = settings.audioState();
-    setAudioChannels (1, 2, saved.get());   // вход домры и стерео-выход; macOS спросит доступ к микрофону
-    deviceManager.addChangeListener (this);
-
+    // звук — после того, как окно показалось: если звуковая карта тянет время, окно уже на экране
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safe != nullptr) safe->openAudio();
+    });
     startTimerHz (60);
 }
 
 MainComponent::~MainComponent()
 {
     stopTimer();
-    deviceManager.removeChangeListener (this);
+    audioDevices.removeChangeListener (this);
     shutdownAudio();
     setLookAndFeel (nullptr);
 }
 
+// ---------- звук ----------
+
+void MainComponent::openAudio()
+{
+    // счётчик ставится до открытия и сбрасывается с первым звуком: если запуск упал на открытии,
+    // следующий берёт выход по умолчанию без входа, а после двух падений не открывает ничего,
+    // пока устройства не выберут в окне «Звук»
+    const int fails = settings.number ("audioFails", 0);
+    settings.set ("audioFails", fails + 1);
+    audioTier = juce::jmin (fails, 2);
+
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    int inputs = 0, outputs = 2;
+    if (fails >= 2)
+        outputs = 0;
+    else
+    {
+        const auto saved = settings.audioState();
+        setup = devices::startupSetup (audioDevices, saved.get(), fails == 0);
+        if (fails == 1)
+            setup.inputDeviceName = {};
+        inputs = setup.inputDeviceName.isEmpty() ? 0 : 1;   // без входа JUCE не подставит микрофон сам
+    }
+    auto error = audioDevices.initialise (inputs, outputs, nullptr, true, {}, &setup);
+    if (error.isNotEmpty() && inputs > 0)
+    {
+        // вход не открылся вместе с выходом — играем без входа
+        setup.inputDeviceName = {};
+        inputs = 0;
+        error = audioDevices.initialise (0, outputs, nullptr, true, {}, &setup);
+    }
+    setAudioChannels (inputs, 2);
+    audioDevices.addChangeListener (this);
+    audioOpened = true;
+
+    // подсказка висит дольше обычного: поверх сцены сейчас интро
+    if (error.isNotEmpty())
+        hint (txt ("Звуковая карта не открылась: ") + error, false, 15.0);
+    else if (fails >= 2)
+        hint (txt ("Звук не открылся при прошлых запусках. Выбери устройства: ⌘,"), false, 15.0);
+    else if (fails == 1)
+        hint (txt ("Звук не открылся в прошлый раз — вход выключен"), false, 15.0);
+}
+
+void MainComponent::keepInputSafe()
+{
+    auto setup = audioDevices.getAudioDeviceSetup();
+    if (setup.inputDeviceName.isEmpty() || ! devices::isBluetooth (setup.inputDeviceName))
+        return;
+    setup.inputDeviceName = {};
+    setup.useDefaultInputChannels = false;
+    setup.inputChannels.clear();
+    audioDevices.setAudioDeviceSetup (setup, true);
+    hint (txt ("Микрофон Bluetooth-наушников не подходит — вход выключен"));
+}
+
 void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    if (auto xml = deviceManager.createStateXml())
+    keepInputSafe();
+    if (auto xml = audioDevices.createStateXml())
         settings.setAudioState (xml.get());
 }
 
 void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRate)
 {
     scratch.assign ((size_t) juce::jmax (samplesPerBlockExpected, 4096), 0.0f);
-    auto* device = deviceManager.getCurrentAudioDevice();
+    auto* device = audioDevices.getCurrentAudioDevice();
     hasInput = device != nullptr && device->getActiveInputChannels().countNumberOfSetBits() > 0;
     engine.prepare (sampleRate);
 }
@@ -101,12 +161,14 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
         buffer->clear (c, info.startSample, info.numSamples);
 }
 
+// ---------- раскладка и служебное ----------
+
 void MainComponent::resized()
 {
     const auto b = getLocalBounds();
     stage.setBounds (b);
-    for (juce::Component* c : { (juce::Component*) intro.get(), (juce::Component*) tutorial.get(),
-                                (juce::Component*) editor.get(), (juce::Component*) game.get(), (juce::Component*) setEnd.get() })
+    for (juce::Component* c : { (juce::Component*) intro.get(), (juce::Component*) tutorial.get(), (juce::Component*) editor.get(),
+                                (juce::Component*) audioView.get(), (juce::Component*) setEnd.get() })
         if (c != nullptr) c->setBounds (b);
     if (confirm != nullptr)
     {
@@ -125,18 +187,22 @@ void MainComponent::retire (std::unique_ptr<T>& c)
     gone.push_back (std::move (c));   // мы можем быть внутри его же кнопки — удалим на следующем кадре
 }
 
-void MainComponent::hint (const juce::String& text, bool error)
+void MainComponent::hint (const juce::String& text, bool error, double seconds)
 {
     hintText = text;
-    hintUntil = now() + 2.5;
-    if (error) engine.playCue (Cue::error);
+    hintUntil = now() + seconds;
+    if (error)
+    {
+        engine.playCue (Cue::error);
+        stage.djangoError();
+    }
 }
 
 bool MainComponent::blockedWhileRunning (const juce::String& what)
 {
     if (! engine.view().running)
         return false;
-    hint (what + txt (" — на стопе: держи пробел, чтобы остановиться"));
+    hint (what + txt (" — только на стопе"));
     return true;
 }
 
@@ -174,12 +240,10 @@ void MainComponent::requestSong (int index)
         return;
     }
     // во время игры — только с подтверждением: мышью или Enter
-    const auto title = setlist[index].title;
-    ask (txt ("Перейти к «") + title + txt ("»? Петля сразу погаснет, слои сотрутся."), txt ("Перейти"), [this, index, title]
+    ask (txt ("Перейти к «") + setlist[index].title + txt ("»? Петля остановится."), txt ("Перейти"), [this, index]
     {
         engine.stop();
         selectSong (index);
-        hint (txt ("«") + title + txt ("» — по пробелу отсчёт"), false);
     });
 }
 
@@ -189,11 +253,9 @@ void MainComponent::restartSong()
     {
         engine.stop();
         breakDone = finaleDone = false;
-        hint (txt ("Песня с начала — по пробелу отсчёт"), false);
     };
     if (engine.view().running)
-        ask (txt ("Начать «") + setlist[songIndex].title + txt ("» с начала? Петля погаснет, слои сотрутся."), txt ("С начала"),
-             reset);
+        ask (txt ("Начать «") + setlist[songIndex].title + txt ("» сначала? Петля остановится."), txt ("Сначала"), reset);
     else
         reset();
 }
@@ -206,28 +268,15 @@ void MainComponent::restartSet (bool askFirst)
         played.assign ((size_t) setlist.size(), false);
         showSetEnd (false);
         selectSong (0);
-        hint (txt ("Сет с начала — первая песня"), false);
     };
     bool anyPlayed = false;
     for (bool b : played) anyPlayed = anyPlayed || b;
     if (askFirst && (engine.view().running || anyPlayed))
-        ask (engine.view().running ? txt ("Сет заново с первой песни? Петля погаснет, отметки «сыграно» сотрутся.")
-                                   : txt ("Сет заново с первой песни? Отметки «сыграно» сотрутся."),
-             txt ("Заново"), reset);
+        ask (engine.view().running ? txt ("Начать сет с первой песни? Петля остановится, отметки «сыграно» сотрутся.")
+                                   : txt ("Начать сет с первой песни? Отметки «сыграно» сотрутся."),
+             txt ("Сначала"), reset);
     else
         reset();
-}
-
-void MainComponent::editSong (double bpmDelta, int barsDelta)
-{
-    if (blockedWhileRunning (bpmDelta != 0.0 ? txt ("Темп меняем") : txt ("Такты меняем")))
-        return;
-    auto& s = setlist.edit (songIndex);
-    s.bpm = juce::jlimit (40.0, 320.0, s.bpm + bpmDelta);
-    s.bars = juce::jlimit (1, 32, s.bars + barsDelta);
-    setlist.save();
-    engine.configure (s.config());
-    hint (s.meta(), false);
 }
 
 void MainComponent::ask (const juce::String& question, const juce::String& okLabel, std::function<void()> ok)
@@ -251,6 +300,7 @@ void MainComponent::onTap()
     switch (s.step)
     {
         case Step::start:
+            stage.stopGame();
             engine.configure (setlist[songIndex].config());
             breakDone = finaleDone = false;
             engine.start();
@@ -281,13 +331,12 @@ juce::String MainComponent::cueText (const NextStep& s, const Engine::View& v) c
     switch (s.step)
     {
         case Step::start:    return txt ("Старт: отсчёт и запись ") + layerName (0);
-        case Step::countIn:  return v.countIn ? txt ("Отсчёт — дальше сразу запись ") + layerName (0) : txt ("Финал — петля гаснет");
-        case Step::record:   return s.afterClose ? txt ("Следом ") + layerName (s.layer) + txt (" — сразу после этого круга")
-                                                 : txt ("Записать ") + layerName (s.layer);
-        case Step::breakBar: return s.afterClose ? txt ("Брейк на такт — после этого круга") : txt ("Брейк на такт");
-        case Step::finale:   return s.afterClose ? txt ("Финал — после этого круга") : txt ("Финал в конце квадрата");
+        case Step::countIn:  return v.countIn ? txt ("Отсчёт, дальше запись ") + layerName (0) : txt ("Финал — петля гаснет");
+        case Step::record:   return txt ("Записать ") + layerName (s.layer) + (s.afterClose ? txt (" после этого круга") : juce::String());
+        case Step::breakBar: return s.afterClose ? txt ("Брейк после этого круга") : txt ("Брейк на такт");
+        case Step::finale:   return s.afterClose ? txt ("Финал после этого круга") : txt ("Финал в конце квадрата");
         case Step::nextSong:
-            return songIndex + 1 >= setlist.size() ? txt ("Сет пройден — снова с первой песни")
+            return songIndex + 1 >= setlist.size() ? txt ("Сет пройден. Дальше — с первой песни")
                                                    : txt ("Следующая песня: ") + setlist[songIndex + 1].title;
     }
     return {};
@@ -299,6 +348,7 @@ void MainComponent::startIntro()
 {
     if (intro != nullptr)
         return;
+    stage.stopGame();
     // Джанго выходит, играет под джингл и перелетает на своё место
     intro = std::make_unique<IntroView> (theme, [this] { return stage.djangoHome(); });
     intro->onFinished = [this]
@@ -329,9 +379,10 @@ void MainComponent::openTutorial()
 {
     if (blockedWhileRunning (txt ("Обучение")))
         return;
-    if (tutorial != nullptr || intro != nullptr || editor != nullptr || game != nullptr)
+    if (tutorial != nullptr || intro != nullptr || editor != nullptr || audioView != nullptr)
         return;
     closeConfirm();
+    stage.stopGame();
     showSetEnd (false);
     tutorial = std::make_unique<TutorialView> (theme, [this] (TutorialView::Target t)
     {
@@ -341,7 +392,6 @@ void MainComponent::openTutorial()
             case TutorialView::Target::now:     return stage.area (StageView::Area::now);
             case TutorialView::Target::layers:  return stage.area (StageView::Area::layers);
             case TutorialView::Target::setlist: return stage.area (StageView::Area::setlist);
-            case TutorialView::Target::song:    return stage.area (StageView::Area::song);
             case TutorialView::Target::key:     return stage.area (StageView::Area::key);
             case TutorialView::Target::none:    break;
         }
@@ -361,6 +411,7 @@ void MainComponent::openTutorial()
     tutorial->onFinished = [this] { closeTutorial(); };
     addAndMakeVisible (*tutorial);
     tutorial->setBounds (getLocalBounds());
+    if (tips) tips->toFront (false);
 }
 
 void MainComponent::closeTutorial()
@@ -373,11 +424,12 @@ void MainComponent::closeTutorial()
 
 void MainComponent::openEditor()
 {
-    if (blockedWhileRunning (txt ("Править сет-лист")))
+    if (blockedWhileRunning (txt ("Редактор")))
         return;
     if (overlay() && setEnd == nullptr)
         return;
     closeConfirm();
+    stage.stopGame();
     showSetEnd (false);
     look.refresh();
     editor = std::make_unique<EditorView> (theme, setlist, songIndex);
@@ -405,26 +457,33 @@ void MainComponent::closeEditor (int selected)
     grabKeyboardFocus();
 }
 
-void MainComponent::openGame()
+void MainComponent::openAudioSettings()
 {
-    if (engine.view().running || overlay())
+    if (blockedWhileRunning (txt ("Звук")))
+        return;
+    if (overlay() || ! audioOpened)
         return;
     closeConfirm();
-    game = std::make_unique<GameView> (theme, settings.number ("gameBest", 0));
-    game->onClose = [this] { closeGame(); };
-    game->onSound = [this] (Cue c) { engine.playCue (c); };
-    game->onBest = [this] (int best) { settings.set ("gameBest", best); };
-    addAndMakeVisible (*game);
-    game->setBounds (getLocalBounds());
+    stage.stopGame();
+    audioView = std::make_unique<AudioView> (theme, audioDevices);
+    audioView->onClose = [this] { closeAudioSettings(); };
+    audioView->onProblem = [this] (const juce::String& e) { hint (txt ("Звуковая карта не открылась: ") + e); };
+    addAndMakeVisible (*audioView);
+    audioView->setBounds (getLocalBounds());
     if (tips) tips->toFront (false);
 }
 
-void MainComponent::closeGame() { retire (game); }
+void MainComponent::closeAudioSettings()
+{
+    retire (audioView);
+    grabKeyboardFocus();
+}
 
 void MainComponent::showSetEnd (bool show)
 {
     if (show && setEnd == nullptr)
     {
+        stage.stopGame();
         setEnd = std::make_unique<SetEndView> (theme);
         setEnd->onClick = [this] { restartSet (false); };
         addAndMakeVisible (*setEnd);
@@ -447,13 +506,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (intro != nullptr) { intro->skip(); return true; }
     if (tutorial != nullptr) { if (esc) closeTutorial(); return true; }
     if (editor != nullptr) { if (esc) closeEditor (editor->selected()); return true; }   // поля сами забрали свои клавиши
-    if (game != nullptr)
-    {
-        if (esc) closeGame();
-        else if (code == juce::KeyPress::upKey) game->press();
-        else if (code == juce::KeyPress::downKey) game->drop();
-        return true;
-    }
+    if (audioView != nullptr) { if (esc) closeAudioSettings(); return true; }
     if (confirm != nullptr)
     {
         if (code == juce::KeyPress::returnKey) { confirm->accept(); return true; }
@@ -464,17 +517,16 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         if (esc) showSetEnd (false);
         return true;
     }
-
-    if (code == juce::KeyPress::leftKey)  { requestSong (songIndex - 1); return true; }
-    if (code == juce::KeyPress::rightKey) { requestSong (songIndex + 1); return true; }
-    if (code == juce::KeyPress::upKey)    { editSong (5.0, 0); return true; }
-    if (code == juce::KeyPress::downKey)  { editSong (-5.0, 0); return true; }
+    if (stage.gameOn())
+    {
+        if (esc) { stage.stopGame(); return true; }
+        if (code == juce::KeyPress::upKey) { stage.gamePress(); return true; }
+        if (code == juce::KeyPress::downKey) return true;   // присед — по удержанию, его опрашивает таймер
+    }
 
     // буквы — в обеих раскладках
     const auto ch = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
     auto is = [ch] (juce::juce_wchar lat, juce::juce_wchar cyr) { return ch == lat || ch == cyr || ch == cyr - 0x20; };
-    if (ch == '[' || is (0, 0x445)) { editSong (0.0, -1); return true; }                 // [ или х
-    if (ch == ']' || is (0, 0x44a)) { editSong (0.0, +1); return true; }                 // ] или ъ
     if (is ('m', 0x44c)) { stage.onToggleMetronome(); return true; }                     // m или ь
     if (is ('s', 0x44b)) { stage.onToggleCues(); return true; }                          // s или ы
     if (is ('t', 0x435)) { toggleTheme(); return true; }                                 // t или е
@@ -496,12 +548,25 @@ void MainComponent::timerCallback()
     const double t = now();
     gone.clear();
 
-    // фокус у окна — значит, клавиши наши (кроме открытых диалогов: у них своё окно)
+    // фокус у окна — значит, клавиши наши
     if (auto* peer = getPeer())
         if (peer->isFocused() && ! hasKeyboardFocus (true))
             grabKeyboardFocus();
 
     auto v = engine.view();
+    if (v.ready && ! audioConfirmed)
+    {
+        audioConfirmed = true;
+        settings.set ("audioFails", 0);   // звук пошёл — запуск удался
+        if (audioTier == 1)
+        {
+            // без входа заработало — так и запомним, вход потом включают в окне «Звук»
+            juce::XmlElement xml ("DEVICESETUP");
+            xml.setAttribute ("audioOutputDeviceName", audioDevices.getAudioDeviceSetup().outputDeviceName);
+            xml.setAttribute ("audioInputDeviceName", juce::String());
+            settings.setAudioState (&xml);
+        }
+    }
 
     if (intro != nullptr && ! intro->begun() && (v.ready || t - introCreatedAt > 1.5))
     {
@@ -523,18 +588,21 @@ void MainComponent::timerCallback()
     }
 
     // пробел: отпустил быстрее 0,8 с — тап; держишь 0,8 с — назад, один раз. В редакторе пробел печатает текст.
-    const bool down = editor == nullptr && hasKeyboardFocus (true) && juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey);
+    const bool focused = hasKeyboardFocus (true);
+    const bool down = editor == nullptr && audioView == nullptr && focused
+                      && juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::spaceKey);
+    const bool game = stage.gameOn() && ! overlay();
     if (down && ! spaceDown)
     {
         spaceDown = true;
         holdFired = false;
         spaceDownAt = t;
-        if (game != nullptr) game->press();   // в игре прыжок — сразу по нажатию
+        if (game) stage.gamePress();   // в игре прыжок — сразу по нажатию
     }
     if (down && spaceDown && ! holdFired && t - spaceDownAt >= kHoldSeconds)
     {
         holdFired = true;
-        if (game != nullptr) {}
+        if (game) {}
         else if (tutorial != nullptr) tutorial->hold();
         else if (intro == nullptr && setEnd == nullptr) onBack();
     }
@@ -543,12 +611,18 @@ void MainComponent::timerCallback()
         spaceDown = false;
         if (! holdFired)
         {
-            if (game != nullptr) {}
+            if (game) {}
             else if (intro != nullptr) intro->skip();
             else if (tutorial != nullptr) tutorial->tap();
             else if (setEnd != nullptr) restartSet (false);
             else onTap();
         }
+    }
+    const bool duck = game && focused && juce::KeyPress::isKeyCurrentlyDown (juce::KeyPress::downKey);
+    if (duck != duckDown)
+    {
+        duckDown = duck;
+        stage.gameDuck (duck);
     }
 
     // что сработало в ядре
@@ -579,7 +653,7 @@ void MainComponent::timerCallback()
     if (covered())
         return;   // сцену целиком закрыл другой экран — не рисуем её зря
 
-    const double hold = spaceDown && ! holdFired ? juce::jlimit (0.0, 1.0, (t - spaceDownAt) / kHoldSeconds) : 0.0;
+    const double hold = spaceDown && ! holdFired && ! game ? juce::jlimit (0.0, 1.0, (t - spaceDownAt) / kHoldSeconds) : 0.0;
     StageView::Frame f;
     f.v = v;
     f.hold = hold;
@@ -592,26 +666,11 @@ void MainComponent::timerCallback()
     stage.setFrame (f);
 }
 
-void MainComponent::openAudioSettings()
-{
-    auto* selector = new juce::AudioDeviceSelectorComponent (deviceManager, 1, 2, 1, 2, false, false, true, false);
-    selector->setSize (560, 420);
-    juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (selector);
-    o.dialogTitle = txt ("Звук: интерфейс, вход и буфер");
-    o.dialogBackgroundColour = theme.palette().panel;
-    o.escapeKeyTriggersCloseButton = true;
-    o.useNativeTitleBar = true;
-    o.resizable = false;
-    o.launchAsync();
-}
-
 void MainComponent::openSetlistFile()
 {
     if (! setlist.file().existsAsFile())
         setlist.save();
     if (! setlist.file().startAsProcess())
         setlist.file().revealToUser();
-    hint (txt ("Правь setlist.json и сохраняй — приложение подхватит само"), false);
 }
 } // namespace tl

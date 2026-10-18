@@ -238,6 +238,6 @@ void SetEndView::paint (juce::Graphics& g)
         note (g, x - 8 * S + k * 12 * S, y - (int) (age * 24 * ns), ns, k % 2 ? p.neon : p.brass);
     }
     px::label (g, txt ("Поклон"), { 0, floorY + 4 * S + 24, W, 40 }, 32.0f, p.ink, juce::Justification::centred);
-    px::text (g, txt ("Пробел или клик — снова с первой песни"), { 0, H - 72, W, 24 }, 16.0f, p.inkDim, juce::Justification::centred, true);
+    px::text (g, txt ("Пробел — с первой песни"), { 0, H - 72, W, 24 }, 16.0f, p.inkDim, juce::Justification::centred, true);
 }
 } // namespace tl

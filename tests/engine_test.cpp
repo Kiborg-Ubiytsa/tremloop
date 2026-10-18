@@ -310,85 +310,109 @@ int main()
     {
         using game::Runner;
         using game::Kind;
-        // бот прыгает в точке frac окна, где нажатие спасает; frac — своя для каждого препятствия
-        auto play = [] (uint32_t seed, float seconds, bool randomTiming, float& minWindow, float& minGapRatio, int& late)
+        // бот: прыгает в точке frac окна, где прыжок спасает, и пригибается за lead секунд до пластинки на уровне головы
+        auto play = [] (uint32_t seed, float seconds, bool randomTiming, float& minWindow, float& minGapRatio, int& late, int& ducks)
         {
             Runner r;
-            r.reset (seed, 360.0f);
+            r.reset (seed, 200.0f);   // самая узкая полоса: окно 1100×700
             r.press();
             size_t seen = 0;
             float lastBackWorld = -1e9f;
             while (r.time < seconds && r.state == Runner::State::running)
             {
-                // новые препятствия: окно и промежуток на скорости появления
-                if (r.things.size() > seen || (! r.things.empty() && r.things.back().x > 300.0f && seen == 0))
+                if (r.things.size() > seen)
                 {
                     const auto& t = r.things.back();
                     const auto s = game::shape (t.kind);
                     const float frontWorld = t.x + r.distance;
-                    minWindow = std::min (minWindow, Runner::window (t.kind, r.speed));
+                    if (s.jump) minWindow = std::min (minWindow, Runner::window (t.kind, r.speed));
+                    if (! Runner::passable (t.kind, r.speed)) minWindow = -1.0f;
                     if (lastBackWorld > -1e8f)
                         minGapRatio = std::min (minGapRatio, (frontWorld - lastBackWorld) / Runner::minGap (r.speed));
                     lastBackWorld = frontWorld + s.w;
                 }
                 seen = r.things.size();
-                if (r.onGround)
+                bool wantDuck = false;
+                for (const auto& t : r.things)
                 {
-                    for (const auto& t : r.things)
+                    const auto s = game::shape (t.kind);
+                    if (t.x + s.w - 1.0f <= Runner::kPlayerX + Runner::kHitX0)
+                        continue;   // уже позади
+                    const float v = r.speed;
+                    const float a = (t.x + 1.0f - (Runner::kPlayerX + Runner::kHitX1)) / v;
+                    uint32_t h = (uint32_t) std::lround (t.x + r.distance) * 2654435761u;
+                    h ^= h >> 15;
+                    const float rnd = (float) (h % 1000) / 1000.0f;
+                    if (s.jump)
                     {
-                        const auto s = game::shape (t.kind);
-                        if (! s.jump || t.x + s.w - 1.0f <= Runner::kPlayerX + Runner::kHitX0)
-                            continue;
-                        const float v = r.speed;
-                        const float a = (t.x + 1.0f - (Runner::kPlayerX + Runner::kHitX1)) / v;
-                        const float b = (t.x + s.w - 1.0f - (Runner::kPlayerX + Runner::kHitX0)) / v;
-                        const float need = s.y + s.h - 1.0f - Runner::kHitY0;
-                        const float above = Runner::kAirTime * std::sqrt (1.0f - need / Runner::kJumpHeight);
-                        const float lo = b - (Runner::kAirTime + above) / 2.0f, hi = a - (Runner::kAirTime - above) / 2.0f;
-                        float frac = 0.5f;
-                        if (randomTiming)
+                        if (r.onGround)
                         {
-                            uint32_t h = (uint32_t) std::lround (t.x + r.distance) * 2654435761u;
-                            h ^= h >> 15;
-                            frac = 0.15f + 0.7f * (float) (h % 1000) / 1000.0f;
+                            const float b = (t.x + s.w - 1.0f - (Runner::kPlayerX + Runner::kHitX0)) / v;
+                            const float need = s.y + s.h - 1.0f - Runner::kHitY0;
+                            const float above = Runner::kAirTime * std::sqrt (1.0f - need / Runner::kJumpHeight);
+                            const float lo = b - (Runner::kAirTime + above) / 2.0f, hi = a - (Runner::kAirTime - above) / 2.0f;
+                            const float frac = randomTiming ? 0.15f + 0.7f * rnd : 0.5f;
+                            if (hi < 0.0f) ++late;   // окно ушло, пока был в воздухе — так быть не должно
+                            if (lo + frac * (hi - lo) <= 0.0f) r.press();
                         }
-                        if (hi < 0.0f) ++late;   // окно ушло, пока был в воздухе — так быть не должно
-                        if (lo + frac * (hi - lo) <= 0.0f) r.press();
-                        break;
                     }
+                    else if (s.y < Runner::kHitY1)
+                    {
+                        const float lead = randomTiming ? 0.05f + 0.35f * rnd : 0.2f;
+                        wantDuck = a <= lead;   // пригнуться заранее и держать, пока не пройдёт
+                    }
+                    break;
+                }
+                if (wantDuck != r.ducking && (r.onGround || wantDuck))
+                {
+                    if (wantDuck && ! r.ducking) ++ducks;
+                    r.setDuck (wantDuck);
                 }
                 r.tick();
             }
             return r;
         };
         float minWindow = 9.0f, minGapRatio = 9.0f;
-        int late = 0, died = 0, diedRandom = 0;
+        int late = 0, died = 0, diedRandom = 0, ducks = 0;
         float shortest = 1e9f;
         for (uint32_t seed = 1; seed <= 150; ++seed)
         {
-            const auto r = play (seed, 180.0f, false, minWindow, minGapRatio, late);
+            const auto r = play (seed, 180.0f, false, minWindow, minGapRatio, late, ducks);
             if (r.state == Runner::State::over) ++died;
             shortest = std::min (shortest, r.time);
-            const auto q = play (seed * 7919u, 180.0f, true, minWindow, minGapRatio, late);
+            const auto q = play (seed * 7919u, 180.0f, true, minWindow, minGapRatio, late, ducks);
             if (q.state == Runner::State::over) ++diedRandom;
         }
         std::printf ("игра: 300 забегов по 3 минуты, разбился бот посередине окна %d раз, в случайной точке окна %d раз;"
-                     " самое узкое окно %.0f мс, самый тесный промежуток %.2f от нужного\n",
-                     died, diedRandom, minWindow * 1000.0f, minGapRatio);
+                     " пригибался %d раз; самое узкое окно прыжка %.0f мс, самый тесный промежуток %.2f от нужного\n",
+                     died, diedRandom, ducks, minWindow * 1000.0f, minGapRatio);
         CHECK (died == 0 && diedRandom == 0);
         CHECK (late == 0);
+        CHECK (ducks > 0);
         CHECK (minWindow >= Runner::kMinWindow);
         CHECK (minGapRatio >= 0.99f);
         CHECK (shortest >= 179.0f);
 
-        // каждое препятствие на любой скорости, где оно появляется, перепрыгивается
+        // каждое препятствие на любой скорости, где оно появляется, проходится
         for (int k = 0; k < (int) Kind::count; ++k)
-            for (float v = game::shape ((Kind) k).unlock; v <= Runner::kSpeedMax; v += 5.0f)
-                CHECK (Runner::window ((Kind) k, std::max (v, Runner::kSpeedMin)) >= Runner::kMinWindow);
+            for (float v = std::max (game::shape ((Kind) k).unlock, Runner::kSpeedMin); v <= Runner::kSpeedMax; v += 5.0f)
+                CHECK (Runner::passable ((Kind) k, v));
+
+        // присед работает: пластинка на уровне головы бьёт стоящего и пролетает над пригнувшимся
+        for (int duck = 0; duck < 2; ++duck)
+        {
+            Runner r;
+            r.reset (7, 200.0f);
+            r.press();
+            r.things = { { Kind::discMid, 60.0f } };
+            if (duck) r.setDuck (true);
+            for (int i = 0; i < 120 && r.state == Runner::State::running; ++i) r.tick();
+            CHECK ((r.state == Runner::State::over) == (duck == 0));
+        }
 
         // а стоять на месте нельзя: без прыжков Джанго разбивается
         Runner idle;
-        idle.reset (42, 360.0f);
+        idle.reset (42, 200.0f);
         idle.press();
         for (int i = 0; i < 120 * 30 && idle.state == Runner::State::running; ++i) idle.tick();
         CHECK (idle.state == Runner::State::over);

@@ -25,27 +25,19 @@ namespace
 
 StageView::StageView (Theme& t)
     : theme (t),
-      btnMetro (t, txt ("Метроном"), txt ("Метроном — клавиша M"), PixelButton::Style::toggle),
-      btnCues (t, txt ("Сигналы"), txt ("Сигналы реплик — клавиша S"), PixelButton::Style::toggle),
-      btnTheme (t, txt ("Тема"), txt ("Клуб или репетиция — клавиша T")),
-      btnAudio (t, txt ("Звук"), txt ("Звуковая карта, вход, буфер — ⌘,")),
-      btnHelp (t, "?", txt ("Обучение: Джанго расскажет, как играть — клавиша H")),
-      btnEdit (t, txt ("Править"), txt ("Редактор сет-листа и песен — клавиша P")),
-      btnPrev (t, {}, txt ("Предыдущая песня — ←")),
-      btnNext (t, {}, txt ("Следующая песня — →")),
-      btnTempoDown (t, "-", txt ("Темп медленнее на 5 — ↓")),
-      btnTempoUp (t, "+", txt ("Темп быстрее на 5 — ↑")),
-      btnBarsDown (t, "-", txt ("Квадрат короче на такт — [")),
-      btnBarsUp (t, "+", txt ("Квадрат длиннее на такт — ]")),
-      btnRestartSong (t, txt ("Песню"), txt ("Песню с начала: стоп, слои пустые")),
-      btnRestartSet (t, txt ("Сет"), txt ("Сет заново: с первой песни, отметки «сыграно» стираются")),
-      btnBack (t, txt ("Назад"), txt ("Назад — то же, что держать пробел 0,8 с"))
+      btnMetro (t, txt ("Метроном"), "M", PixelButton::Style::toggle),
+      btnCues (t, txt ("Сигналы"), "S", PixelButton::Style::toggle),
+      btnTheme (t, txt ("Тема"), "T"),
+      btnAudio (t, txt ("Звук"), txt ("⌘,")),
+      btnHelp (t, "?", txt ("Обучение · H")),
+      btnEdit (t, txt ("Править"), txt ("Редактор песен · P")),
+      btnRestartSet (t, txt ("Сет сначала")),
+      btnBack (t, txt ("Назад"), txt ("Отменить запись, снять реплику или последний слой")),
+      btnGameExit (t, "X", txt ("Выйти · Esc"))
 {
-    btnPrev.setIcon (&sprites::iconPlay, true);
-    btnNext.setIcon (&sprites::iconPlay);
-    for (auto* b : { &btnMetro, &btnCues, &btnTheme, &btnAudio, &btnHelp, &btnEdit, &btnPrev, &btnNext, &btnTempoDown,
-                     &btnTempoUp, &btnBarsDown, &btnBarsUp, &btnRestartSong, &btnRestartSet, &btnBack })
+    for (auto* b : { &btnMetro, &btnCues, &btnTheme, &btnAudio, &btnHelp, &btnEdit, &btnRestartSet, &btnBack })
         addAndMakeVisible (b);
+    addChildComponent (btnGameExit);
 
     auto call = [] (const std::function<void()>& f) { if (f) f(); };
     btnMetro.onClick = [this, call] { call (onToggleMetronome); };
@@ -55,14 +47,11 @@ StageView::StageView (Theme& t)
     btnHelp.onClick = [this, call] { call (onHelp); };
     btnEdit.onClick = [this, call] { call (onEdit); };
     btnBack.onClick = [this, call] { call (onBack); };
-    btnRestartSong.onClick = [this, call] { call (onRestartSong); };
     btnRestartSet.onClick = [this, call] { call (onRestartSet); };
-    btnPrev.onClick = [this] { if (onStepSong) onStepSong (-1); };
-    btnNext.onClick = [this] { if (onStepSong) onStepSong (1); };
-    btnTempoDown.onClick = [this] { if (onEditSong) onEditSong (-5.0, 0); };
-    btnTempoUp.onClick = [this] { if (onEditSong) onEditSong (5.0, 0); };
-    btnBarsDown.onClick = [this] { if (onEditSong) onEditSong (0.0, -1); };
-    btnBarsUp.onClick = [this] { if (onEditSong) onEditSong (0.0, 1); };
+    btnGameExit.onClick = [this] { stopGame(); };
+
+    game.onSound = [this] (Cue c) { if (onGameSound) onGameSound (c); };
+    game.onBest = [this] (int b) { if (onGameBest) onGameBest (b); };
 }
 
 const Song& StageView::song() const
@@ -78,12 +67,31 @@ void StageView::setFrame (const Frame& f)
     beatClock += dt * f.v.bpm / 60.0;
     frame = f;
     django.update (f.v, f.now);
+    if (game.active())
+    {
+        if (f.v.running) stopGame();   // песня пошла — игра уступает полосу
+        else game.update (f.now, layout().game);
+    }
 
-    const bool running = f.v.running;
     btnMetro.setToggleState (f.v.metronome, juce::dontSendNotification);
     btnCues.setToggleState (f.v.cueSounds, juce::dontSendNotification);
-    for (auto* b : { &btnTempoDown, &btnTempoUp, &btnBarsDown, &btnBarsUp, &btnEdit, &btnHelp })
-        b->setDimmed (running);   // на ходу — шахматкой; нажатие объяснит, почему нельзя
+    for (auto* b : { &btnEdit, &btnHelp, &btnAudio })
+        b->setDimmed (f.v.running);   // на ходу недоступно — шахматкой
+    repaint();
+}
+
+void StageView::startGame (int best)
+{
+    if (frame.v.running) return;
+    game.start (best, layout().game, frame.now);
+    btnGameExit.setVisible (true);
+    repaint();
+}
+
+void StageView::stopGame()
+{
+    game.stop();
+    btnGameExit.setVisible (false);
     repaint();
 }
 
@@ -112,6 +120,8 @@ StageView::Layout StageView::layout() const
     l.counter = in.removeFromLeft (208);
     in.removeFromLeft (24);
     l.dj = in;
+    l.game = l.now.reduced (16, 12);
+    l.btnGameExit = juce::Rectangle<int> (l.game.getRight() - 40, l.game.getY(), 40, 40);
 
     // шапка: справа налево — кнопки, вход, слева знак и название
     auto h = l.header;
@@ -127,22 +137,15 @@ StageView::Layout StageView::layout() const
     l.mark = juce::Rectangle<int> (h.getX(), h.getY() + 8, 48, 48);
     l.title = h;
 
-    // сет-лист: заголовок с кнопкой «Править», песни, внизу — управление песней
+    // сет-лист: заголовок с кнопкой «Править», песни, внизу «Сет сначала»
     auto s = l.setlist.reduced (4);
     l.setlistBar = s.removeFromTop (36);
     l.btnEdit = juce::Rectangle<int> (l.setlistBar.getRight() - 4 - 128, l.setlistBar.getY() + 2, 128, 32);
     s.removeFromTop (4);
     auto body = s.reduced (16, 12);
-    const int rowH = l.compact ? 36 : 40, rowGap = l.compact ? 4 : 8;
-    l.song = body.removeFromBottom (4 * rowH + 3 * rowGap);
+    l.btnRestartSet = body.removeFromBottom (40).withWidth (11 * 16 + 24);
     body.removeFromBottom (12);
     l.rows = body;
-    auto sr = l.song;
-    for (int i = 0; i < 4; ++i)
-    {
-        l.songRows[i] = sr.removeFromTop (rowH);
-        sr.removeFromTop (rowGap);
-    }
 
     // клавиша-пробел: справа «Назад» и полоска удержания
     l.keyFace = l.key.withTrimmedBottom (4);
@@ -165,26 +168,9 @@ void StageView::resized()
     btnAudio.setBounds (l.btnAudio);
     btnHelp.setBounds (l.btnHelp);
     btnEdit.setBounds (l.btnEdit);
+    btnRestartSet.setBounds (l.btnRestartSet);
     btnBack.setBounds (l.btnBack);
-
-    const int bh = l.songRows[0].getHeight();
-    auto r0 = l.songRows[0];
-    btnNext.setBounds (r0.removeFromRight (56));
-    r0.removeFromRight (8);
-    btnPrev.setBounds (r0.removeFromRight (56));
-    auto r1 = l.songRows[1];
-    btnTempoUp.setBounds (r1.removeFromRight (48));
-    r1.removeFromRight (80);
-    btnTempoDown.setBounds (r1.removeFromRight (48));
-    auto r2 = l.songRows[2];
-    btnBarsUp.setBounds (r2.removeFromRight (48));
-    r2.removeFromRight (80);
-    btnBarsDown.setBounds (r2.removeFromRight (48));
-    auto r3 = l.songRows[3];
-    btnRestartSet.setBounds (r3.removeFromRight (88));
-    r3.removeFromRight (8);
-    btnRestartSong.setBounds (r3.removeFromRight (112));
-    juce::ignoreUnused (bh);
+    btnGameExit.setBounds (l.btnGameExit);
 }
 
 juce::Rectangle<int> StageView::area (Area a) const
@@ -196,7 +182,6 @@ juce::Rectangle<int> StageView::area (Area a) const
         case Area::now:     return l.now;
         case Area::layers:  return l.layers;
         case Area::setlist: return l.setlist;
-        case Area::song:    return l.song.expanded (8);
         case Area::key:     return l.key;
     }
     return {};
@@ -229,8 +214,15 @@ StageView::Spot StageView::spotAt (juce::Point<int> pt, int* row) const
         }
     }
     if (l.keyFace.contains (pt) && ! l.btnBack.contains (pt)) return Spot::key;
+    if (game.active() && l.now.contains (pt)) return Spot::game;
     if (l.dj.contains (pt) && ! frame.v.running) return Spot::django;
     return Spot::none;
+}
+
+void StageView::mouseDown (const juce::MouseEvent& e)
+{
+    if (spotAt (e.getPosition()) == Spot::game)
+        game.press (frame.now);   // в игре клик — прыжок, сразу по нажатию
 }
 
 void StageView::mouseUp (const juce::MouseEvent& e)
@@ -238,30 +230,36 @@ void StageView::mouseUp (const juce::MouseEvent& e)
     if (e.mouseWasDraggedSinceMouseDown())
         return;
     int row = -1;
-    switch (spotAt (e.getPosition(), &row))
+    const auto spot = spotAt (e.getPosition(), &row);
+    if (game.active() && spot != Spot::game && spot != Spot::none)
+        stopGame();   // ушли из полосы к сцене — игра закончилась
+    switch (spot)
     {
         case Spot::mark:   if (onIntro) onIntro(); break;
         case Spot::row:    if (onPickSong) onPickSong (row); break;
         case Spot::key:    if (onTap) onTap(); break;
         case Spot::django: if (onDjango) onDjango(); break;
+        case Spot::game:
         case Spot::none:   break;
     }
 }
 
 void StageView::mouseMove (const juce::MouseEvent& e)
 {
-    setMouseCursor (spotAt (e.getPosition()) != Spot::none ? juce::MouseCursor::PointingHandCursor
-                                                           : juce::MouseCursor::NormalCursor);
+    const auto spot = spotAt (e.getPosition());
+    setMouseCursor (spot != Spot::none && spot != Spot::game ? juce::MouseCursor::PointingHandCursor
+                                                             : juce::MouseCursor::NormalCursor);
 }
 
 juce::String StageView::getTooltip()
 {
     switch (spotAt (getMouseXYRelative()))
     {
-        case Spot::mark:   return txt ("Интро ещё раз — клавиша I");
-        case Spot::row:    return txt ("Выбрать песню. Во время игры спросит «точно?»");
-        case Spot::key:    return txt ("Тап мышью — то же, что пробел");
-        case Spot::django: return txt ("Сыграть с Джанго в «Бегом на джем»");
+        case Spot::mark:   return txt ("Интро · I");
+        case Spot::key:    return txt ("Следующая реплика");
+        case Spot::django: return txt ("Бегом на джем");
+        case Spot::game:   return txt ("Прыжок — пробел или ↑, присесть — ↓");
+        case Spot::row:
         case Spot::none:   break;
     }
     return {};
@@ -276,7 +274,6 @@ void StageView::paint (juce::Graphics& g)
     paintNow (g, l, p);
     paintLayers (g, l.layers, p);
     paintSetlist (g, l, p);
-    paintSong (g, l, p);
     paintKey (g, l, p);
 }
 
@@ -310,6 +307,11 @@ void StageView::paintNow (juce::Graphics& g, const Layout& l, const tokens::Pale
 {
     const auto& v = frame.v;
     px::notched (g, l.now, 8, p.panel);
+    if (game.active())
+    {
+        game.paint (g, l.game, p);
+        return;
+    }
     auto counter = l.counter;
 
     const int bpb = juce::jmax (1, v.beatsPerBar);
@@ -345,8 +347,6 @@ void StageView::paintNow (juce::Graphics& g, const Layout& l, const tokens::Pale
               juce::Justification::centredLeft, true);
 
     django.paint (g, l.dj, p, 4);
-    if (! v.running)
-        px::text (g, txt ("ТКНИ В ДЖАНГО — ИГРА"), l.dj.withHeight (20), 13.0f, p.inkDim, juce::Justification::topRight, true);
 }
 
 juce::Rectangle<int> StageView::panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title,
@@ -421,11 +421,8 @@ void StageView::paintLayers (juce::Graphics& g, juce::Rectangle<int> r, const to
         if (st == LayerState::rec)
         {
             const double done = std::fmod (v.beatPos - v.recFromBeat[(size_t) i] + total, total);
-            note << txt ("пишется: такт ") << (int) (done / v.beatsPerBar) + 1 << txt (" из ") << v.bars;
-            if (sl.fx.kind != fx::Kind::none)
-                note << txt (" · обработка на ходу");
+            note << txt ("такт ") << (int) (done / v.beatsPerBar) + 1 << txt (" из ") << v.bars;
         }
-        else if (st == LayerState::loop && v.fxState[(size_t) i] == 1) note = describe (sl.fx) + txt (" · догоняет");
         else note = describe (sl.fx);
 
         const bool twoLines = in.getHeight() >= 44;
@@ -499,23 +496,6 @@ void StageView::paintSetlist (juce::Graphics& g, const Layout& l, const tokens::
     }
 }
 
-void StageView::paintSong (juce::Graphics& g, const Layout& l, const tokens::Palette& p)
-{
-    const auto& s = song();
-    const char* labels[] = { "Песня · ← →", "Темп · ↑ ↓", "Такты · [ ]", "С начала" };
-    for (int i = 0; i < 4; ++i)
-        px::text (g, txt (labels[i]), l.songRows[i], 14.0f, p.inkDim, juce::Justification::centredLeft);
-    auto value = [&] (int row, const juce::String& text)
-    {
-        auto r = l.songRows[row];
-        r.removeFromRight (48);
-        px::label (g, text, r.removeFromRight (80).withTrimmedBottom (4), 16.0f, frame.v.running ? p.inkDim : p.ink,
-                   juce::Justification::centred);
-    };
-    value (1, juce::String (juce::roundToInt (s.bpm)));
-    value (2, juce::String (s.bars));
-}
-
 void StageView::paintKey (juce::Graphics& g, const Layout& l, const tokens::Palette& p)
 {
     const auto& v = frame.v;
@@ -544,7 +524,7 @@ void StageView::paintKey (juce::Graphics& g, const Layout& l, const tokens::Pale
     }
 
     const bool hinting = frame.hint.isNotEmpty();
-    px::text (g, hinting ? frame.hint : armed ? txt ("ЖДЁТ ДОЛЮ") : txt ("ПО ПРОБЕЛУ ИЛИ КЛИКУ"), in.removeFromTop (22), 14.0f,
+    px::text (g, hinting ? frame.hint : armed ? txt ("ЖДЁТ ДОЛЮ") : txt ("ПО ПРОБЕЛУ"), in.removeFromTop (22), 14.0f,
               hinting || armed ? p.brass : p.inkDim, juce::Justification::centredLeft, true);
     px::text (g, frame.cue, in, in.getHeight() >= 56 ? 28.0f : 24.0f, p.ink, juce::Justification::centredLeft, true, 2);
 }

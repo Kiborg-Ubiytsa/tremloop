@@ -51,14 +51,9 @@ namespace
 
     int buttonWidth (const juce::String& label) { return juce::jmax (48, label.length() * 16 + 24); }
 
-    juce::String voiceNote (const fx::Params& f)
+    void place (juce::Component* c, juce::Rectangle<int> r)
     {
-        if (f.kind == fx::Kind::bass)
-            return f.triangle ? txt ("Треугольник: чистый восьмибитный бас, ведёт за высотой тона домры.")
-                              : txt ("Сдвиг: звук самой домры, опущенный вниз. Живее, но мутнее.");
-        if (f.kind == fx::Kind::pompe)
-            return txt ("Аккорд звучит первые 40 % доли, низ ниже среза убран — место басу.");
-        return txt ("Слой звучит как сыграно: подголосок, риф, тема.");
+        if (c != nullptr) c->setBounds (r);
     }
 }
 
@@ -173,14 +168,14 @@ public:
             if (repeat) { down->setRepeatSpeed (400, 60); up->setRepeatSpeed (400, 60); }
             return std::make_pair (down, up);
         };
-        bpm = stepper (txt ("Медленнее на 1 bpm, держи — быстро"), txt ("Быстрее на 1 bpm, держи — быстро"),
+        bpm = stepper ({}, {},
                        [this] (int d) { song().bpm = juce::jlimit (40.0, 320.0, (double) juce::roundToInt (song().bpm) + d); ed.changed (false); repaint(); },
                        true);
-        beats = stepper (txt ("Меньше долей в такте"), txt ("Больше долей в такте"),
+        beats = stepper ({}, {},
                          [this] (int d) { song().beats = juce::jlimit (2, 7, song().beats + d); ed.changed (false); repaint(); }, false);
-        bars = stepper (txt ("Квадрат короче на такт"), txt ("Квадрат длиннее на такт"),
+        bars = stepper ({}, {},
                         [this] (int d) { song().bars = juce::jlimit (1, 32, song().bars + d); ed.changed (false); repaint(); }, true);
-        addLayer = button (txt ("+ Слой"), txt ("Добавить слой — до четырёх"), [this]
+        addLayer = button (txt ("+ Слой"), txt ("Не больше четырёх"), [this]
         {
             auto& sg = song();
             if (sg.layers.size() >= Engine::kLayers) return;
@@ -197,29 +192,32 @@ public:
         {
             LayerRow row;
             const auto& f = s.layers[i].fx;
+            row.kind = f.kind;   // раскладка смотрит сюда, а не в песню: песня могла поменяться раньше формы
             row.name = field (s.layers[i].name, 24, [this, i] (const juce::String& v)
             {
-                song().layers.getReference (i).name = v.trim().isEmpty() ? txt ("Слой") : v;
+                if (i < song().layers.size())
+                    song().layers.getReference (i).name = v.trim().isEmpty() ? txt ("Слой") : v;
             });
             auto setFx = [this, i] (std::function<void (fx::Params&)> f2)
             {
                 return [this, i, f2]
                 {
+                    if (i >= song().layers.size()) return;   // слой уже удалён, форма ещё не пересобрана
                     f2 (song().layers.getReference (i).fx);
                     ed.changed (false);
                     ed.rebuildSoon();   // раскладка карточки меняется — собрать заново
                 };
             };
-            row.kinds[0] = choice (txt ("Как есть"), txt ("Слой звучит как сыграно"), f.kind == fx::Kind::none,
+            row.kinds[0] = choice (txt ("Как есть"), txt ("Без обработки"), f.kind == fx::Kind::none,
                                    setFx ([] (fx::Params& x) { x.kind = fx::Kind::none; }));
-            row.kinds[1] = choice (txt ("Бас"), txt ("Бас: на одну-две октавы вниз"), f.kind == fx::Kind::bass,
+            row.kinds[1] = choice (txt ("Бас"), txt ("На октаву или две ниже"), f.kind == fx::Kind::bass,
                                    setFx ([] (fx::Params& x) { x.kind = fx::Kind::bass; }));
-            row.kinds[2] = choice (txt ("Помпа"), txt ("Помпа: аккорд на 2 и 4, низ срезан"), f.kind == fx::Kind::pompe,
+            row.kinds[2] = choice (txt ("Помпа"), txt ("Аккорд на 2 и 4 без низа"), f.kind == fx::Kind::pompe,
                                    setFx ([] (fx::Params& x) { x.kind = fx::Kind::pompe; }));
-            row.remove = button ("X", txt ("Убрать слой"), [this, i]
+            row.remove = button ("X", txt ("Удалить слой"), [this, i]
             {
                 auto& sg = song();
-                if (sg.layers.size() <= 1) return;
+                if (sg.layers.size() <= 1 || i >= sg.layers.size()) return;
                 sg.layers.remove (i);
                 ed.changed (false);
                 ed.rebuildSoon();
@@ -229,19 +227,20 @@ public:
             {
                 row.a[0] = choice ("-1", txt ("На октаву ниже"), f.octave == -1, setFx ([] (fx::Params& x) { x.octave = -1; }));
                 row.a[1] = choice ("-2", txt ("На две октавы ниже"), f.octave != -1, setFx ([] (fx::Params& x) { x.octave = -2; }));
-                row.b[0] = choice (txt ("Треугольник"), txt ("Чистый восьмибитный бас по высоте тона"), f.triangle,
+                row.b[0] = choice (txt ("Треугольник"), txt ("Восьмибитный бас по высоте тона"), f.triangle,
                                    setFx ([] (fx::Params& x) { x.triangle = true; }));
-                row.b[1] = choice (txt ("Сдвиг"), txt ("Честный сдвиг звука домры"), ! f.triangle,
+                row.b[1] = choice (txt ("Сдвиг"), txt ("Звук домры, опущенный вниз"), ! f.triangle,
                                    setFx ([] (fx::Params& x) { x.triangle = false; }));
             }
             else if (f.kind == fx::Kind::pompe)
             {
-                row.a[0] = choice (txt ("На 2 и 4"), txt ("Аккорд на 2-й и 4-й доле — ла помп"), f.chop24,
+                row.a[0] = choice (txt ("На 2 и 4"), txt ("Аккорд на 2-й и 4-й доле"), f.chop24,
                                    setFx ([] (fx::Params& x) { x.chop24 = true; }));
-                row.a[1] = choice (txt ("Каждую"), txt ("Аккорд на каждой доле"), ! f.chop24,
+                row.a[1] = choice (txt ("Каждую"), txt ("Аккорд на каждую долю"), ! f.chop24,
                                    setFx ([] (fx::Params& x) { x.chop24 = false; }));
-                auto hp = stepper (txt ("Срез ниже на 10 Гц"), txt ("Срез выше на 10 Гц"), [this, i] (int d)
+                auto hp = stepper ({}, {}, [this, i] (int d)
                 {
+                    if (i >= song().layers.size()) return;
                     auto& x = song().layers.getReference (i).fx;
                     x.highpassHz = (float) juce::jlimit (40, 600, juce::roundToInt (x.highpassHz) + d * 10);
                     ed.changed (false);
@@ -268,79 +267,74 @@ public:
 
         label ({ 0, y, W, 20 }, txt ("Название"));
         y += 24;
-        title->setBounds (0, y, W, kLine);
+        place (title, { 0, y, W, kLine });
         y += kLine + 16;
 
         const int keyW = 160;
         label ({ 0, y, keyW, 20 }, txt ("Тональность"));
         label ({ keyW + 16, y, W - keyW - 16, 20 }, txt ("Форма"));
         y += 24;
-        key->setBounds (0, y, keyW, kLine);
-        form->setBounds (keyW + 16, y, W - keyW - 16, kLine);
+        place (key, { 0, y, keyW, kLine });
+        place (form, { keyW + 16, y, W - keyW - 16, kLine });
         y += kLine + 16;
 
         // темп, размер, такты — три счётчика в ряд, на узком — друг под другом
         const int colW = 48 + 112 + 48;
         const int perRow = juce::jmax (1, (W + 24) / (colW + 24));
-        const char* names[] = { "Темп, bpm", "Размер", "Такты в квадрате" };
+        const char* names[] = { "Темп", "Размер", "Тактов" };
         std::pair<PixelButton*, PixelButton*> steps[] = { bpm, beats, bars };
         for (int c = 0; c < 3; ++c)
         {
             const int col = c % perRow, rowN = c / perRow;
             const int x = col * (colW + 24), yy = y + rowN * (24 + kLine + 16);
             label ({ x, yy, colW + 24, 20 }, txt (names[c]));
-            steps[c].first->setBounds (x, yy + 24, 48, kLine);
+            place (steps[c].first, { x, yy + 24, 48, kLine });
             texts.push_back ({ { x + 48, yy + 24, 112, kLine - 4 }, {}, Text::value, c });
-            steps[c].second->setBounds (x + 48 + 112, yy + 24, 48, kLine);
+            place (steps[c].second, { x + 48 + 112, yy + 24, 48, kLine });
         }
         y += ((3 + perRow - 1) / perRow) * (24 + kLine + 16) + 8;
 
         // слои
         texts.push_back ({ { 0, y, W - 160, kLine }, txt ("Слои"), Text::heading, -1 });
-        addLayer->setBounds (W - buttonWidth (txt ("+ Слой")), y, buttonWidth (txt ("+ Слой")), kLine);
-        y += kLine + 4;
-        texts.push_back ({ { 0, y, W, 20 }, txt ("Пишутся по порядку: первый тап после отсчёта — первый слой."), Text::note, -1 });
-        y += 32;
+        place (addLayer, { W - buttonWidth (txt ("+ Слой")), y, buttonWidth (txt ("+ Слой")), kLine });
+        y += kLine + 12;
 
         for (size_t i = 0; i < layers.size(); ++i)
         {
             auto& row = layers[i];
-            const auto& f = song().layers[(int) i].fx;
             const int cardTop = y;
             const int inner = W - 24;
             Flow fl (12, y + 12, inner - 56);
             const auto tile = fl.take (40);
             texts.push_back ({ tile, juce::String ((int) i + 1), Text::tile, -1 });
-            row.name->setBounds (fl.take (juce::jlimit (140, 260, inner - 56 - 48 - 336 - 24)));
-            row.remove->setBounds (W - 12 - 48, y + 12, 48, kLine);
+            place (row.name, fl.take (juce::jlimit (140, 260, inner - 56 - 48 - 336 - 24)));
+            place (row.remove, { W - 12 - 48, y + 12, 48, kLine });
             for (auto* b : row.kinds)
-                b->setBounds (fl.take (buttonWidth (b->getButtonText())));
-            fl.newline();
-            if (f.kind == fx::Kind::bass)
+                if (b != nullptr) place (b, fl.take (buttonWidth (b->getButtonText())));
+            if (row.kind == fx::Kind::bass)
             {
+                fl.newline();
                 label (fl.take (textWidth (txt ("ОКТАВА"), 13.0f, true)), txt ("Октава"));
-                row.a[0]->setBounds (fl.take (64));
-                row.a[1]->setBounds (fl.take (64));
+                place (row.a[0], fl.take (64));
+                place (row.a[1], fl.take (64));
                 fl.space (16);
                 label (fl.take (textWidth (txt ("ГОЛОС"), 13.0f, true)), txt ("Голос"));
-                row.b[0]->setBounds (fl.take (buttonWidth (txt ("Треугольник"))));
-                row.b[1]->setBounds (fl.take (buttonWidth (txt ("Сдвиг"))));
-                fl.newline();
+                place (row.b[0], fl.take (buttonWidth (txt ("Треугольник"))));
+                place (row.b[1], fl.take (buttonWidth (txt ("Сдвиг"))));
             }
-            else if (f.kind == fx::Kind::pompe)
+            else if (row.kind == fx::Kind::pompe)
             {
+                fl.newline();
                 label (fl.take (textWidth (txt ("ЧОП"), 13.0f, true)), txt ("Чоп"));
-                row.a[0]->setBounds (fl.take (buttonWidth (txt ("На 2 и 4"))));
-                row.a[1]->setBounds (fl.take (buttonWidth (txt ("Каждую"))));
+                place (row.a[0], fl.take (buttonWidth (txt ("На 2 и 4"))));
+                place (row.a[1], fl.take (buttonWidth (txt ("Каждую"))));
                 fl.space (16);
                 label (fl.take (textWidth (txt ("СРЕЗ"), 13.0f, true)), txt ("Срез"));
-                row.hpDown->setBounds (fl.take (48));
+                place (row.hpDown, fl.take (48));
                 texts.push_back ({ fl.take (96).withTrimmedBottom (4), {}, Text::value, 10 + (int) i });
-                row.hpUp->setBounds (fl.take (48));
-                fl.newline();
+                place (row.hpUp, fl.take (48));
             }
-            texts.push_back ({ { 12, fl.y, inner, 20 }, voiceNote (f), Text::note, -1 });
-            const int cardBottom = fl.y + 20 + 12;
+            const int cardBottom = fl.y + kLine + 12;
             cards.push_back ({ 0, cardTop, W, cardBottom - cardTop });
             y = cardBottom + 12;
         }
@@ -366,9 +360,6 @@ public:
                 case Text::heading:
                     px::label (g, t.text, t.r, 16.0f, p.ink, juce::Justification::centredLeft);
                     break;
-                case Text::note:
-                    px::text (g, t.text, t.r, 13.0f, p.inkDim, juce::Justification::centredLeft);
-                    break;
                 case Text::tile:
                     g.setColour (p.panel);
                     g.fillRect (t.r);
@@ -392,7 +383,7 @@ public:
 private:
     struct Text
     {
-        enum Style { label, heading, note, tile, value };
+        enum Style { label, heading, tile, value };
         juce::Rectangle<int> r;
         juce::String text;
         Style style;
@@ -400,6 +391,7 @@ private:
     };
     struct LayerRow
     {
+        fx::Kind kind = fx::Kind::none;
         juce::TextEditor* name = nullptr;
         PixelButton* kinds[3] {};
         PixelButton* remove = nullptr;
@@ -426,13 +418,13 @@ private:
 
 EditorView::EditorView (Theme& t, Setlist& s, int selected)
     : theme (t), list (s), sel (juce::jlimit (0, juce::jmax (0, s.size() - 1), selected)),
-      btnDone (t, txt ("Готово"), txt ("Вернуться на сцену — Esc"), PixelButton::Style::primary),
-      btnFile (t, txt ("Файл"), txt ("Открыть setlist.json в текстовом редакторе")),
-      btnAdd (t, txt ("+ Песня"), txt ("Новая песня после выбранной")),
-      btnCopy (t, txt ("Копия"), txt ("Копия выбранной песни")),
-      btnUp (t, {}, txt ("Песню выше")),
-      btnDown (t, {}, txt ("Песню ниже")),
-      btnDelete (t, txt ("Удалить"), txt ("Удалить песню — нажми два раза"))
+      btnDone (t, txt ("Готово"), "Esc", PixelButton::Style::primary),
+      btnFile (t, txt ("Файл"), txt ("Открыть setlist.json")),
+      btnAdd (t, txt ("+ Песня")),
+      btnCopy (t, txt ("Копия")),
+      btnUp (t, {}, txt ("Выше")),
+      btnDown (t, {}, txt ("Ниже")),
+      btnDelete (t, txt ("Удалить"))
 {
     setOpaque (true);
     btnUp.setIcon (&sprites::iconUp);
@@ -534,9 +526,11 @@ void EditorView::select (int index)
     sel = next;
     unfocusAllComponents();
     const auto keep = same ? formView.getViewPosition() : juce::Point<int>();
-    formPane->setSize (juce::jmax (1, formView.getMaximumVisibleWidth()), 10);
+    // сначала пересобрать форму под новую песню, потом раскладывать: старые кнопки слоёв могут не подходить
     formPane->rebuild();
-    formPane->setSize (formPane->getWidth(), formPane->contentHeight());
+    const int w = juce::jmax (1, formView.getMaximumVisibleWidth());
+    formPane->setBounds (0, 0, w, 1);
+    formPane->setSize (w, formPane->contentHeight());
     formView.setViewPosition (keep);
     listPane->setSize (juce::jmax (1, listView.getMaximumVisibleWidth()), listPane->contentHeight());
     // выбранная песня — в поле зрения
@@ -611,12 +605,8 @@ void EditorView::paint (juce::Graphics& g)
     auto h = header;
     px::bitmap (g, sprites::mark, h.getX(), h.getY() + 8, 3, p.brass);
     h.removeFromLeft (48 + 20);
-    px::label (g, txt ("Редактор"), h.removeFromTop (40), 32.0f, p.ink);
-    px::text (g, txt ("Сохраняется само, сразу. Пробел здесь печатает пробел, на сцене — снова ведёт песню."), h, 14.0f,
-              p.inkDim);
-    juce::String aside;
-    aside << list.size() << txt (" в сет-листе");
-    panelFrame (g, leftPanel, txt ("Песни"), aside, p);
-    panelFrame (g, rightPanel, txt ("Песня ") + juce::String (sel + 1), list[sel].meta(), p);
+    px::label (g, txt ("Редактор"), h.withSizeKeepingCentre (h.getWidth(), 40), 32.0f, p.ink);
+    panelFrame (g, leftPanel, txt ("Песни"), {}, p);
+    panelFrame (g, rightPanel, txt ("Песня"), {}, p);
 }
 } // namespace tl

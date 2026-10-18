@@ -38,54 +38,43 @@ namespace
         return { -1, -1 };
     }
 
-    juce::String footerFor (bool first, bool last)
-    {
-        if (first) return txt ("ПРОБЕЛ — ДАЛЬШЕ · ESC — ПРОПУСТИТЬ");
-        if (last) return txt ("ПРОБЕЛ — НА СЦЕНУ · ДЕРЖАТЬ — НАЗАД");
-        return txt ("ПРОБЕЛ — ДАЛЬШЕ · ДЕРЖАТЬ — НАЗАД · ESC — ПРОПУСТИТЬ");
-    }
+    juce::String footerFor (bool last) { return last ? txt ("Пробел — на сцену") : txt ("Пробел — дальше"); }
 }
 
-// Голос — как в брендбуке: на «ты», словами музыканта, без восклицательных знаков.
+// Голос — как в брендбуке: на «ты», коротко, без восклицательных знаков.
 const TutorialView::Step TutorialView::steps[] = {
-    { "Бонжур, я Джанго. Покажу, как здесь всё устроено, — это минута. "
-      "Управление одно: пробел. Жми его ногой, руки заняты домрой.",
+    { "Привет, я Джанго. Расскажу, как тут всё устроено. Управление — одна клавиша, пробел: "
+      "жми его ногой, руки заняты домрой.",
       Target::none, Wait::next, &sprites::djangoIdle0, &sprites::djangoIdle1, false },
-    { "Коротко нажал — это тап: следующая реплика песни. Какая именно, всегда написано здесь, "
-      "на клавише. Попробуй: тапни пробел.",
+    { "Короткое нажатие — следующая реплика. Что она сделает, написано на клавише. Нажми пробел.",
       Target::key, Wait::tap, &sprites::djangoLook, &sprites::djangoIdle1, false },
-    { "Так. Теперь держи пробел, пока полоска не заполнится. Это «назад»: отменит запись, снимет реплику "
-      "или последний слой, на пустом квадрате — стоп. Мышью — кнопка «Назад».",
+    { "Если держать пробел, пока не заполнится полоска, — шаг назад: отменить запись, снять реплику "
+      "или последний слой. Подержи.",
       Target::key, Wait::hold, &sprites::djangoIdle0, &sprites::djangoIdle1, true },
-    { "Всё встаёт на долю. Нажал — реплика на взводе: рамка мигает, я оборачиваюсь и жду «раз». "
-      "По тактам квадрата я бегаю вместо бегунка.",
+    { "Реплика срабатывает на сильную долю. Пока она ждёт, рамка мигает, а я оборачиваюсь к тебе. "
+      "Во время песни я бегу по тактам квадрата.",
       Target::now, Wait::next, &sprites::djangoLook, &sprites::djangoIdle1, false },
-    { "Песня — это квадрат и слои. Первый тап: такт отсчёта, и сразу пишется первый слой. "
-      "Квадрат кончился — слой замкнулся и пошёл по кругу. Следующий тап — следующий слой.",
+    { "Первое нажатие — такт отсчёта, следом запись первого слоя. Квадрат кончился — слой замкнулся "
+      "и звучит по кругу. Следующее нажатие — следующий слой.",
       Target::layers, Wait::next, &sprites::djangoStrum0, &sprites::djangoStrum1, false },
-    { "Бас и помпу я обрабатываю прямо во время записи. Слой замкнулся — и уже звучит басом, "
-      "с первого круга. Ничего не ждём, играем дальше.",
+    { "Бас и помпу я обрабатываю прямо во время записи, так что слой сразу звучит как надо.",
       Target::layers, Wait::next, &sprites::djangoStrum0, &sprites::djangoStrum1, false },
-    { "Слои записаны — тап даёт брейк: петля молчит такт. Ещё тап — финал: квадрат доигрывает, "
-      "«раз» — и тишина. Дальше — следующая песня.",
+    { "Когда все слои записаны, нажатие даёт брейк на такт, следующее — финал. Потом — следующая песня.",
       Target::key, Wait::next, &sprites::djangoBow, &sprites::djangoIdle0, false },
-    { "Справа сет-лист: ткни в песню, чтобы выбрать. «Править» открывает редактор — песни, темп, такты, "
-      "слои и их обработка. Всё сохраняется само.",
+    { "Справа сет-лист. Нажми на песню, чтобы её выбрать; если песня уже идёт, я переспрошу. "
+      "«Править» открывает редактор.",
       Target::setlist, Wait::next, &sprites::djangoIdle0, &sprites::djangoIdle1, false },
-    { "Внизу — песня: соседние, темп, такты и «С начала». Во время игры смена песни и сброс спрашивают "
-      "«точно?» — мышью или Enter. Ногой случайно не собьёшь.",
-      Target::song, Wait::next, &sprites::djangoLook, &sprites::djangoIdle1, false },
-    { "Наверху метроном, сигналы, тема, звук и «?» — это снова я. У каждой кнопки есть клавиша: наведи мышь, "
-      "подскажу. Перед выходом проверь «Вход»: полоска должна прыгать.",
+    { "Сверху метроном, сигналы, тема и звук. Перед выступлением проверь, что полоска «Вход» двигается, "
+      "когда играешь.",
       Target::header, Wait::next, &sprites::djangoLook, &sprites::djangoIdle1, false },
-    { "А когда ничего не играет, ткни в меня — побегаем наперегонки с пюпитрами. Ну что, сыграем?",
+    { "А когда ничего не играет, нажми на меня — побегаем.",
       Target::now, Wait::next, &sprites::djangoStrum0, &sprites::djangoStrum1, false },
 };
 const int TutorialView::numSteps = (int) std::size (TutorialView::steps);
 
 TutorialView::TutorialView (Theme& th, std::function<juce::Rectangle<int> (Target)> targetRect)
     : theme (th), rect (std::move (targetRect)),
-      btnSkip (th, txt ("Пропустить"), txt ("Закрыть обучение — Esc. Вернуться — «?» или H"))
+      btnSkip (th, "X", txt ("Пропустить обучение · Esc"))
 {
     addAndMakeVisible (btnSkip);
     btnSkip.onClick = [this] { stopTimer(); if (onFinished) onFinished(); };
@@ -225,7 +214,7 @@ void TutorialView::layout()
     glyphs.clear();
     glyphs.addJustifiedText (font, txt (s.text), 0.0f, font.getAscent(), (float) textW, juce::Justification::left, 6.0f);
     textHeight = ceil4 ((int) std::ceil (glyphs.getBoundingBox (0, -1, true).getBottom()));
-    const int height = 2 * kPad + juce::jmax (kPortraitH, 24 + 12 + textHeight + 12 + 40);
+    const int height = 2 * kPad + juce::jmax (kPortraitH, 32 + 12 + textHeight + 16 + 32);
 
     juce::Rectangle<int> d (width, height);
     if (spot.isEmpty())
@@ -242,7 +231,7 @@ void TutorialView::layout()
     }
     dialog = d.withPosition (snap4 (d.getX()), snap4 (d.getY()));
     const auto in = dialog.reduced (kPad);
-    btnSkip.setBounds (in.getRight() - 184, in.getBottom() - 40, 184, 40);
+    btnSkip.setBounds (in.getRight() - 32, in.getY(), 32, 32);   // маленькая и в углу: случайно не нажмёшь
     btnSkip.setVisible (index < numSteps - 1);
 }
 
@@ -300,12 +289,13 @@ void TutorialView::paint (juce::Graphics& g)
     }
     in.removeFromLeft (kPad);
 
-    auto nameRow = in.removeFromTop (24);
+    auto nameRow = in.removeFromTop (32);
     px::label (g, txt ("Джанго"), nameRow, 16.0f, p.brass);
-    px::label (g, juce::String (index + 1) + "/" + juce::String (numSteps), nameRow, 16.0f, p.inkDim, juce::Justification::centredRight);
+    px::label (g, juce::String (index + 1) + "/" + juce::String (numSteps), nameRow.withTrimmedRight (32 + 16), 16.0f,
+               p.inkDim, juce::Justification::centredRight);
     in.removeFromTop (12);
-    auto footer = in.removeFromBottom (40).withTrimmedRight (index < numSteps - 1 ? 184 + 16 : 0);
-    in.removeFromBottom (12);
+    auto footer = in.removeFromBottom (32);
+    in.removeFromBottom (16);
 
     // фраза печатается по букве; раскладка посчитана для целой фразы, поэтому слова не прыгают по строкам
     {
@@ -320,11 +310,15 @@ void TutorialView::paint (juce::Graphics& g)
     // подвал: что нажать
     juce::String hint;
     bool urgent = false;
-    if (s.wait == Wait::tap) { hint = txt ("ТАПНИ ПРОБЕЛ"); urgent = true; }
-    else if (s.wait == Wait::hold) { hint = txt ("ДЕРЖИ ПРОБЕЛ, ПОКА НЕ ЗАПОЛНИТСЯ ПОЛОСКА"); urgent = true; }
-    else hint = footerFor (index == 0, index == numSteps - 1);
+    if (s.wait == Wait::tap) { hint = txt ("Нажми пробел"); urgent = true; }
+    else if (s.wait == Wait::hold) { hint = txt ("Держи пробел"); urgent = true; }
+    else hint = footerFor (index == numSteps - 1);
     if (! urgent || blinkOn)
-        px::text (g, hint, footer, 14.0f, urgent ? p.brass : p.inkDim, juce::Justification::centredLeft, true);
+    {
+        // клавиша и что она сделает — крупно, латунью
+        px::bitmap (g, sprites::iconSpace, footer.getX(), footer.getCentreY() - 12, 3, p.brass);
+        px::label (g, hint, footer.withTrimmedLeft (24 + 16), 16.0f, p.brass, juce::Justification::centredLeft);
+    }
 
     // ▼ — фраза кончилась, можно дальше
     if (s.wait == Wait::next && ! typing() && blinkOn)

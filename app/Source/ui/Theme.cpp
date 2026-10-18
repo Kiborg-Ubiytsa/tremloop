@@ -171,6 +171,19 @@ namespace px
         else g.drawFittedText (s, r, j, maxLines, 1.0f);
     }
 
+    void stars (juce::Graphics& g, int cx, int cy, int s, double phase, juce::Colour c)
+    {
+        g.setColour (c);
+        const double ang = phase * juce::MathConstants<double>::pi * 4.0;
+        for (int k = 0; k < 2; ++k)
+        {
+            const int sx = cx + (int) std::lround (std::cos (ang + k * juce::MathConstants<double>::pi) * 7.0) * s;
+            const int sy = cy + (int) std::lround (std::sin (ang + k * juce::MathConstants<double>::pi) * 2.0) * s;
+            g.fillRect (sx, sy - s, s, 3 * s);
+            g.fillRect (sx - s, sy, 3 * s, s);
+        }
+    }
+
     void button (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& s, bool on, const tokens::Palette& p)
     {
         notched (g, r, 4, on ? p.brassLedge : p.wellLedge);

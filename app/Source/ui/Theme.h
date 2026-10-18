@@ -55,6 +55,9 @@ namespace px
     void text (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, float size, juce::Colour c,
                juce::Justification j = juce::Justification::centredLeft, bool semibold = false, int maxLines = 1);
 
+    /** Две звёздочки кружат над головой — «ушибся». (cx, cy) — центр орбиты, phase — время в секундах. */
+    void stars (juce::Graphics& g, int cx, int cy, int s, double phase, juce::Colour c);
+
     /** Кнопка-блок с уступом снизу. */
     void button (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& s, bool on, const tokens::Palette& p);
 }
