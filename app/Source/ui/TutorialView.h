@@ -3,13 +3,15 @@
 #include <functional>
 
 #include "ui/Theme.h"
+#include "ui/Widgets.h"
 
 namespace tl
 {
 /**
     Обучение при первом запуске: Джанго рассказывает, как играть, в окне диалога в духе приставки.
     Окно поверх сцены: всё вокруг притушено шахматкой, нужная часть экрана подсвечена латунной рамкой.
-    Управление то же, что на сцене: тап — дальше, держать — назад. Два шага ждут настоящего тапа и удержания.
+    Управление то же, что на сцене: тап — дальше, держать — назад; мышью — клик и долгое нажатие.
+    Два шага ждут настоящего тапа и удержания. Кнопка «Пропустить» — то же, что Esc.
     Esc — пропустить. Снова открыть — кнопка «?» или клавиша H. Клик мышью — то же, что тап.
 */
 class TutorialView final : public juce::Component, private juce::Timer
@@ -30,7 +32,8 @@ public:
     std::function<void (Sound)> onSound;
 
     void paint (juce::Graphics& g) override;
-    void mouseUp (const juce::MouseEvent&) override { tap(); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
 
 private:
     enum class Wait { next, tap, hold };
@@ -57,6 +60,9 @@ private:
     int index = 0, lastBlip = 0, syllable = 0;
     double stepAt = 0.0, shakeAt = -9.0, cheerAt = -9.0, openedAt = 0.0;
     bool typedOut = false;
+    double mouseDownAt = -1.0;   // долгое нажатие мышью — то же, что держать пробел
+    bool mouseHoldFired = false;
+    PixelButton btnSkip;
 
     // раскладка текущего шага: пересчитывается при смене шага или размера окна
     int laidIndex = -1, laidW = 0, laidH = 0;

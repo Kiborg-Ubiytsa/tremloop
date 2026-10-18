@@ -84,8 +84,11 @@ const TutorialView::Step TutorialView::steps[] = {
 const int TutorialView::numSteps = (int) std::size (TutorialView::steps);
 
 TutorialView::TutorialView (Theme& th, std::function<juce::Rectangle<int> (Target)> targetRect)
-    : theme (th), rect (std::move (targetRect))
+    : theme (th), rect (std::move (targetRect)),
+      btnSkip (th, txt ("Пропустить"), txt ("Закрыть обучение — Esc. Вернуться — «?» или H"))
 {
+    addAndMakeVisible (btnSkip);
+    btnSkip.onClick = [this] { stopTimer(); if (onFinished) onFinished(); };
     setOpaque (false);
     setWantsKeyboardFocus (false);
     openedAt = nowSec();
@@ -162,9 +165,27 @@ void TutorialView::hold()
         go (index - 1);
 }
 
+void TutorialView::mouseDown (const juce::MouseEvent&)
+{
+    mouseDownAt = nowSec();
+    mouseHoldFired = false;
+}
+
+void TutorialView::mouseUp (const juce::MouseEvent&)
+{
+    mouseDownAt = -1.0;
+    if (! mouseHoldFired)
+        tap();
+}
+
 void TutorialView::timerCallback()
 {
     layout();
+    if (mouseDownAt > 0.0 && ! mouseHoldFired && nowSec() - mouseDownAt >= 0.8)
+    {
+        mouseHoldFired = true;
+        hold();
+    }
     // голос: слог на каждые три буквы, тон чередуется
     const int r = revealed();
     for (; lastBlip < r; ++lastBlip)
@@ -204,7 +225,7 @@ void TutorialView::layout()
     glyphs.clear();
     glyphs.addJustifiedText (font, txt (s.text), 0.0f, font.getAscent(), (float) textW, juce::Justification::left, 6.0f);
     textHeight = ceil4 ((int) std::ceil (glyphs.getBoundingBox (0, -1, true).getBottom()));
-    const int height = 2 * kPad + juce::jmax (kPortraitH, 24 + 12 + textHeight + 12 + 24);
+    const int height = 2 * kPad + juce::jmax (kPortraitH, 24 + 12 + textHeight + 12 + 40);
 
     juce::Rectangle<int> d (width, height);
     if (spot.isEmpty())
@@ -220,6 +241,9 @@ void TutorialView::layout()
         d.setPosition (area.getCentreX() - width / 2, y);
     }
     dialog = d.withPosition (snap4 (d.getX()), snap4 (d.getY()));
+    const auto in = dialog.reduced (kPad);
+    btnSkip.setBounds (in.getRight() - 184, in.getBottom() - 40, 184, 40);
+    btnSkip.setVisible (index < numSteps - 1);
 }
 
 void TutorialView::paint (juce::Graphics& g)
@@ -280,7 +304,7 @@ void TutorialView::paint (juce::Graphics& g)
     px::label (g, txt ("Джанго"), nameRow, 16.0f, p.brass);
     px::label (g, juce::String (index + 1) + "/" + juce::String (numSteps), nameRow, 16.0f, p.inkDim, juce::Justification::centredRight);
     in.removeFromTop (12);
-    auto footer = in.removeFromBottom (24);
+    auto footer = in.removeFromBottom (40).withTrimmedRight (index < numSteps - 1 ? 184 + 16 : 0);
     in.removeFromBottom (12);
 
     // фраза печатается по букве; раскладка посчитана для целой фразы, поэтому слова не прыгают по строкам
@@ -306,7 +330,7 @@ void TutorialView::paint (juce::Graphics& g)
     if (s.wait == Wait::next && ! typing() && blinkOn)
     {
         g.setColour (p.brass);
-        const int x = footer.getRight() - 16, y = footer.getY() + 6;
+        const int x = footer.getRight() - 16, y = footer.getCentreY() - 4;
         g.fillRect (x, y, 16, 4);
         g.fillRect (x + 4, y + 4, 8, 4);
     }
