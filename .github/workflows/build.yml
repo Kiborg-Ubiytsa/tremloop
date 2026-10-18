@@ -16,20 +16,42 @@ jobs:
         run: python3 tools/gen.py --check
 
       - name: Настройка
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+        run: |
+          set -o pipefail
+          cmake -B build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee configure.log
+          if grep -q "не скачался" configure.log; then
+            echo "::warning title=Шрифты::не скачались, приложение собрано с системным шрифтом"
+          else
+            echo "::notice title=Шрифты::Press Start 2P и Pixelify Sans встроены"
+          fi
 
       - name: Проверки ядра
         run: |
+          set -o pipefail
           cmake --build build --target tremoloop_engine_tests -j 4
-          ctest --test-dir build --output-on-failure
+          ctest --test-dir build --output-on-failure 2>&1 | tee tests.log
 
       - name: Сборка приложения
-        run: cmake --build build --target Tremoloop -j 4
+        run: |
+          set -o pipefail
+          cmake --build build --target Tremoloop -j 4 2>&1 | tee build.log
+
+      # Подробный лог GitHub хранит отдельно; главное выводим в аннотации — их видно через API и в пулл-реквесте
+      - name: Ошибки и предупреждения в нашем коде
+        if: always()
+        run: |
+          touch build.log tests.log
+          grep -E "(app/Source|tests)/[^ ]+:[0-9]+:[0-9]+: (fatal )?error:" build.log | sort -u | head -30 | while IFS= read -r l; do echo "::error title=Компиляция::${l#*tremloop/}"; done
+          grep -E "(app/Source|tests)/[^ ]+:[0-9]+:[0-9]+: warning:" build.log | sort -u | head -30 | while IFS= read -r l; do echo "::warning title=Предупреждение::${l#*tremloop/}"; done
+          grep -E "^(FAIL|[0-9]+ проверок)" tests.log | head -20 | while IFS= read -r l; do echo "::error title=Проверки ядра::$l"; done
+          grep -E "ld: |Undefined symbols|clang: error" build.log | sort -u | head -10 | while IFS= read -r l; do echo "::error title=Линковка::$l"; done
+          echo "::notice title=Итог::$(grep -cE '(app/Source|tests)/.*warning:' build.log) предупреждений в нашем коде"
 
       - name: Упаковка
         run: |
-          APP=$(find build -name "TREMOLOOP.app" -maxdepth 4 -type d | head -1)
-          echo "Собрано: $APP"
+          APP=$(find build -name "TREMOLOOP.app" -maxdepth 5 -type d | head -1)
+          BIN="$APP/Contents/MacOS/TREMOLOOP"
+          echo "::notice title=Приложение::${APP#build/}, $(du -sh "$APP" | cut -f1), $(lipo -archs "$BIN"), macOS ≥ $(otool -l "$BIN" | awk '/minos/{print $2; exit}')"
           ditto -c -k --keepParent "$APP" TREMOLOOP-macos-arm64.zip
 
       - uses: actions/upload-artifact@v4
