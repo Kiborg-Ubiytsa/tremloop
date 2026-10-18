@@ -84,13 +84,21 @@ void IntroView::skip()
 {
     if (! started) begin (nowSec());
     const double t = time();
-    if (t < kJumpAt) skipShift += kJumpAt - t;
+    if (t < jumpAt) skipShift += jumpAt - t;
+}
+
+void IntroView::setMusic (double seconds, const juce::String& text)
+{
+    jumpAt = juce::jlimit (2.6, 120.0, seconds);
+    landAt = jumpAt + 0.8;
+    endAt = jumpAt + 1.15;
+    caption = text;
 }
 
 void IntroView::timerCallback()
 {
     repaint();
-    if (started && ! finished && time() >= kEnd)
+    if (started && ! finished && time() >= endAt)
     {
         finished = true;
         stopTimer();
@@ -105,7 +113,7 @@ void IntroView::paint (juce::Graphics& g)
     const double t = time();
 
     // фон: до прыжка сплошной, во время прыжка растворяется дизерингом и открывает сцену
-    const double dissolve = juce::jlimit (0.0, 1.0, (t - kJumpAt) / 0.45);
+    const double dissolve = juce::jlimit (0.0, 1.0, (t - jumpAt) / 0.45);
     if (dissolve <= 0.0)
         g.fillAll (p.bg);
     else if (dissolve < 1.0)
@@ -127,7 +135,7 @@ void IntroView::paint (juce::Graphics& g)
     const int cx = W / 2;
     const int standX = cx - 8 * S, standY = floorY - 23 * S;
 
-    if (t < kJumpAt)
+    if (t < jumpAt)
     {
         // вордмарк проявляется по порядку Байера
         const auto& wm = sprites::wordmark;
@@ -182,22 +190,24 @@ void IntroView::paint (juce::Graphics& g)
 
         if (t > 2.4 && ((int) (t * 2.5) % 2) == 0)
             px::label (g, txt ("Вставьте домру"), { 0, floorY + 4 * S + 24, W, 40 }, 32.0f, p.brass, juce::Justification::centred);
+        if (t > 1.0 && caption.isNotEmpty())
+            px::text (g, caption, { 0, H - 56, W, 24 }, 14.0f, p.inkDim, juce::Justification::centred);
         return;
     }
 
     // прыжок на своё место: дуга, масштаб ступеньками
     const auto target = home ? home() : juce::Point<int> (64, 64);
-    const double f = juce::jlimit (0.0, 1.0, (t - kJumpAt) / (kLandAt - kJumpAt));
+    const double f = juce::jlimit (0.0, 1.0, (t - jumpAt) / (landAt - jumpAt));
     const int s = f < 0.35 ? S : f < 0.7 ? juce::jmax (4, (S + 4) / 2) : 4;
     const double arc = H * 0.22;
     const int x = (int) std::lround (standX + (target.x - standX) * f);
     const int y = (int) std::lround (standY + (target.y - standY) * f - arc * 4.0 * f * (1.0 - f));
-    if (t < kLandAt)
+    if (t < landAt)
         px::sprite (g, f < 0.9 ? sprites::djangoJump : sprites::djangoIdle1, x, y, s, p);
     else
     {
         px::sprite (g, sprites::djangoIdle0, target.x, target.y, 4, p);
-        const int d = (int) ((t - kLandAt) * 40.0);   // пыль при приземлении
+        const int d = (int) ((t - landAt) * 40.0);   // пыль при приземлении
         g.setColour (p.inkDim);
         for (int k = 0; k < 3; ++k)
         {

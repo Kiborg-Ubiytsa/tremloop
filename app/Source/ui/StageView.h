@@ -32,6 +32,10 @@ public:
 
     std::function<void()> onAudioSettings, onToggleTheme, onToggleMetronome, onToggleCues, onOpenSetlist;
 
+    /** Части экрана — для подсветки в обучении. В координатах этого компонента. */
+    enum class Area { header, now, layers, setlist, key };
+    juce::Rectangle<int> area (Area a) const;
+
     /** Где стоит Джанго в покое — для интро. В координатах этого компонента. */
     juce::Point<int> djangoHome() const;
     void setDjangoHidden (bool h) { django.setHidden (h); repaint(); }

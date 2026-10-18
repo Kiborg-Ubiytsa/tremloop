@@ -22,6 +22,8 @@ enum class Cue : int
     error,        // нельзя
     jingle,       // джингл интро
     fanfare,      // конец сета
+    talk,         // голос Джанго в обучении: слог
+    talk2,        // слог тоном выше
     kCount
 };
 

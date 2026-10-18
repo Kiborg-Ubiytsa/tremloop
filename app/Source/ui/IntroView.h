@@ -7,8 +7,9 @@
 namespace tl
 {
 /**
-    Интро при запуске: вордмарк проявляется дизерингом, Джанго выходит под луч и играет под джингл,
-    потом прыжком перелетает на своё место на сцене, а экран интро растворяется. Любая клавиша — пропустить.
+    Интро при запуске: вордмарк проявляется дизерингом, Джанго выходит под луч и играет под джингл
+    (или под свою музыку интро — тогда играет, сколько она длится), потом прыжком перелетает на своё место
+    на сцене, а экран интро растворяется. Любая клавиша — пропустить.
 */
 class IntroView final : public juce::Component, private juce::Timer
 {
@@ -20,13 +21,15 @@ public:
     bool begun() const noexcept { return started; }
     /** Перейти сразу к прыжку на место. */
     void skip();
+    /** Музыка интро длится seconds: Джанго играет до её конца. caption — подпись внизу экрана. */
+    void setMusic (double seconds, const juce::String& caption);
 
-    std::function<void()> onFinished;
+    std::function<void()> onFinished, onClick;
 
     void paint (juce::Graphics& g) override;
-    void mouseUp (const juce::MouseEvent&) override { skip(); }
+    void mouseUp (const juce::MouseEvent&) override { if (onClick) onClick(); else skip(); }
 
-    static constexpr double kJumpAt = 5.75, kLandAt = 6.55, kEnd = 6.9;
+    static constexpr double kJingleJumpAt = 5.75;
 
 private:
     void timerCallback() override;
@@ -36,6 +39,8 @@ private:
     std::function<juce::Point<int>()> home;
     bool started = false, finished = false;
     double t0 = 0.0, skipShift = 0.0;
+    double jumpAt = kJingleJumpAt, landAt = kJingleJumpAt + 0.8, endAt = kJingleJumpAt + 1.15;
+    juce::String caption;
     juce::Image mask;
 };
 

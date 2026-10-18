@@ -4,7 +4,7 @@
 
 namespace tl
 {
-/** Настройки между запусками: звук, тема, метроном, сигналы, текущая песня. */
+/** Настройки между запусками: звук, тема, метроном, сигналы, текущая песня, пройдено ли обучение. */
 class Settings
 {
 public:
@@ -29,6 +29,7 @@ public:
 
     bool flag (const char* key, bool fallback) { return file->getBoolValue (key, fallback); }
     int number (const char* key, int fallback) { return file->getIntValue (key, fallback); }
+    juce::String text (const char* key) { return file->getValue (key); }
     void set (const char* key, const juce::var& v) { file->setValue (key, v); file->saveIfNeeded(); }
 
 private:

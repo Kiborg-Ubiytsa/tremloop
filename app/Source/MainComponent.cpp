@@ -20,18 +20,8 @@ MainComponent::MainComponent()
     stage.onOpenSetlist = [this] { openSetlist(); };
     stage.setMouseClickGrabsKeyboardFocus (false);
 
-    // интро: Джанго выходит, играет под джингл и перелетает на своё место
-    intro = std::make_unique<IntroView> (theme, [this] { return stage.djangoHome(); });
-    intro->onFinished = [this]
-    {
-        stage.setDjangoHidden (false);
-        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
-        {
-            if (safe != nullptr) safe->intro.reset();
-        });
-    };
-    addAndMakeVisible (*intro);
-    stage.setDjangoHidden (true);
+    loadIntroMusic();
+    startIntro();
 
     setWantsKeyboardFocus (true);
     setSize (1470, 956);
@@ -40,7 +30,6 @@ MainComponent::MainComponent()
     setAudioChannels (1, 2, saved.get());   // вход домры и стерео-выход; macOS спросит доступ к микрофону
     deviceManager.addChangeListener (this);
 
-    createdAt = now();
     startTimerHz (60);
 }
 
@@ -98,7 +87,212 @@ void MainComponent::resized()
 {
     stage.setBounds (getLocalBounds());
     if (intro) intro->setBounds (getLocalBounds());
+    if (tutorial) tutorial->setBounds (getLocalBounds());
     if (setEnd) setEnd->setBounds (getLocalBounds());
+}
+
+// ---------- интро ----------
+
+void MainComponent::startIntro()
+{
+    if (intro != nullptr)
+        return;
+    // Джанго выходит, играет под джингл или свою музыку и перелетает на своё место
+    intro = std::make_unique<IntroView> (theme, [this] { return stage.djangoHome(); });
+    if (introSeconds > 0.0)
+        intro->setMusic (introSeconds, txt ("Музыка интро — ") + introName + txt (" · ⌫ вернуть джингл"));
+    else
+        intro->setMusic (IntroView::kJingleJumpAt, txt ("Своя музыка для интро — перетащи аудиофайл в окно"));
+    intro->onClick = [this] { skipIntro(); };
+    intro->onFinished = [this]
+    {
+        stage.setDjangoHidden (false);
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr) return;
+            safe->intro.reset();
+            if (! safe->settings.flag ("tutorialDone", false))
+                safe->openTutorial();   // первый запуск: Джанго рассказывает, как играть
+        });
+    };
+    addAndMakeVisible (*intro);
+    intro->setBounds (getLocalBounds());
+    stage.setDjangoHidden (true);
+    introCreatedAt = now();
+}
+
+void MainComponent::replayIntro()
+{
+    if (engine.view().running)
+    {
+        hint (txt ("Интро — на стопе: держи пробел, чтобы остановиться"));
+        return;
+    }
+    if (intro == nullptr && tutorial == nullptr && setEnd == nullptr)
+        startIntro();
+}
+
+void MainComponent::skipIntro()
+{
+    if (intro == nullptr)
+        return;
+    intro->skip();
+    if (introSeconds > 0.0)
+        engine.stopClip();   // своя музыка гаснет, пока Джанго прыгает
+}
+
+namespace
+{
+    bool isAudioFile (const juce::File& f)
+    {
+        return f.existsAsFile() && f.hasFileExtension ("wav;wave;aif;aiff;aifc;flac;mp3;m4a;aac;caf;ogg");
+    }
+}
+
+bool MainComponent::loadIntroMusic()
+{
+    introSeconds = 0.0;
+    introName = {};
+    const auto found = appFolder().findChildFiles (juce::File::findFiles, false, "intro.*");
+    juce::File file;
+    for (const auto& f : found)
+        if (isAudioFile (f)) { file = f; break; }
+
+    std::unique_ptr<juce::AudioFormatReader> reader;
+    if (file.existsAsFile())
+    {
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        reader.reset (formats.createReaderFor (file));
+    }
+    if (reader == nullptr || reader->lengthInSamples < 2 || reader->sampleRate <= 0.0)
+    {
+        engine.setClip (std::make_unique<Clip>());
+        return false;
+    }
+
+    const auto total = reader->lengthInSamples;
+    const int n = (int) juce::jmin<juce::int64> (total, (juce::int64) (reader->sampleRate * kMaxIntroSeconds));
+    juce::AudioBuffer<float> buf (2, n);
+    buf.clear();
+    reader->read (&buf, 0, n, 0, true, true);   // моно попадёт в оба канала
+
+    // громкость как у джингла, края без щелчков; длинную запись обрезаем с затуханием
+    const float peak = buf.getMagnitude (0, n);
+    if (peak > 0.0f) buf.applyGain (0.5f / peak);
+    const int in = juce::jmin (n / 2, (int) (reader->sampleRate * 0.005));
+    buf.applyGainRamp (0, in, 0.0f, 1.0f);
+    const int out = juce::jmin (n / 2, (int) (reader->sampleRate * (total > n ? 1.0 : 0.02)));
+    buf.applyGainRamp (n - out, out, 1.0f, 0.0f);
+
+    auto clip = std::make_unique<Clip>();
+    clip->sampleRate = reader->sampleRate;
+    clip->left.assign (buf.getReadPointer (0), buf.getReadPointer (0) + n);
+    clip->right.assign (buf.getReadPointer (1), buf.getReadPointer (1) + n);
+    engine.setClip (std::move (clip));
+    introSeconds = (double) n / reader->sampleRate;
+    introName = settings.text ("introName");
+    if (introName.isEmpty()) introName = file.getFileName();
+    return true;
+}
+
+void MainComponent::setIntroMusic (const juce::File& source)
+{
+    const auto folder = appFolder();
+    folder.createDirectory();
+    for (const auto& old : folder.findChildFiles (juce::File::findFiles, false, "intro.*"))
+        old.deleteFile();
+    const auto dest = folder.getChildFile ("intro" + source.getFileExtension().toLowerCase());
+    if (! source.copyFileTo (dest))
+    {
+        hint (txt ("Не получилось скопировать файл в папку приложения"));
+        return;
+    }
+    settings.set ("introName", source.getFileName());
+    if (! loadIntroMusic())
+    {
+        hint (txt ("Не получилось прочитать файл — подойдёт wav, aiff, flac, mp3 или m4a"));
+        return;
+    }
+    hint (txt ("Интро теперь под твою запись. I — посмотреть"), false);
+    replayIntro();
+}
+
+void MainComponent::removeIntroMusic()
+{
+    for (const auto& old : appFolder().findChildFiles (juce::File::findFiles, false, "intro.*"))
+        old.deleteFile();
+    settings.set ("introName", juce::String());
+    engine.stopClip();
+    loadIntroMusic();
+    hint (txt ("Интро снова под джингл"), false);
+}
+
+bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& f : files)
+        if (isAudioFile (juce::File (f))) return true;
+    return false;
+}
+
+void MainComponent::filesDropped (const juce::StringArray& files, int, int)
+{
+    for (const auto& f : files)
+        if (isAudioFile (juce::File (f)))
+        {
+            setIntroMusic (juce::File (f));
+            return;
+        }
+}
+
+// ---------- обучение ----------
+
+void MainComponent::openTutorial()
+{
+    if (engine.view().running)
+    {
+        hint (txt ("Обучение — на стопе: держи пробел, чтобы остановиться"));
+        return;
+    }
+    if (tutorial != nullptr || intro != nullptr)
+        return;
+    showSetEnd (false);
+    tutorial = std::make_unique<TutorialView> (theme, [this] (TutorialView::Target t)
+    {
+        switch (t)
+        {
+            case TutorialView::Target::header:  return stage.area (StageView::Area::header);
+            case TutorialView::Target::now:     return stage.area (StageView::Area::now);
+            case TutorialView::Target::layers:  return stage.area (StageView::Area::layers);
+            case TutorialView::Target::setlist: return stage.area (StageView::Area::setlist);
+            case TutorialView::Target::key:     return stage.area (StageView::Area::key);
+            case TutorialView::Target::none:    break;
+        }
+        return juce::Rectangle<int>();
+    });
+    tutorial->onSound = [this] (TutorialView::Sound s)
+    {
+        switch (s)
+        {
+            case TutorialView::Sound::blipLow:  engine.playCue (Cue::talk); break;
+            case TutorialView::Sound::blipHigh: engine.playCue (Cue::talk2); break;
+            case TutorialView::Sound::tapOk:    engine.playCue (Cue::armed); break;
+            case TutorialView::Sound::holdOk:   engine.playCue (Cue::undo); break;
+            case TutorialView::Sound::wrong:    engine.playCue (Cue::error); break;
+        }
+    };
+    tutorial->onFinished = [this] { closeTutorial(); };
+    addAndMakeVisible (*tutorial);
+    tutorial->setBounds (getLocalBounds());
+}
+
+void MainComponent::closeTutorial()
+{
+    if (tutorial == nullptr)
+        return;
+    settings.set ("tutorialDone", true);
+    tutorial->setVisible (false);
+    tutorialGone = std::move (tutorial);   // мы можем быть внутри его же метода — удалим на следующем кадре
 }
 
 void MainComponent::hint (const juce::String& text, bool error)
@@ -185,10 +379,19 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::spaceKey)
         return true;   // пробел обрабатывает таймер: тап или удержание
+    const int code = key.getKeyCode();
     if (intro != nullptr)
     {
-        intro->skip();
+        if ((code == juce::KeyPress::backspaceKey || code == juce::KeyPress::deleteKey) && introSeconds > 0.0)
+            removeIntroMusic();
+        skipIntro();
         return true;
+    }
+    if (tutorial != nullptr)
+    {
+        if (key == juce::KeyPress::escapeKey)
+            closeTutorial();
+        return true;   // в обучении остальные клавиши молчат
     }
     if (key == juce::KeyPress::escapeKey && setEnd != nullptr)
     {
@@ -196,7 +399,6 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
-    const int code = key.getKeyCode();
     if (code == juce::KeyPress::leftKey)  { selectSong (songIndex - 1); return true; }
     if (code == juce::KeyPress::rightKey) { selectSong (songIndex + 1); return true; }
     if (code == juce::KeyPress::upKey)    { editSong (5.0, 0); return true; }
@@ -211,6 +413,8 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
     if (is ('s', 0x44b)) { stage.onToggleCues(); return true; }                          // s или ы
     if (is ('t', 0x435)) { stage.onToggleTheme(); return true; }                         // t или е
     if (is ('p', 0x437)) { openSetlist(); return true; }                                 // p или з
+    if (is ('h', 0x440)) { openTutorial(); return true; }                                // h или р
+    if (is ('i', 0x448)) { replayIntro(); return true; }                                 // i или ш
     if (key.getModifiers().isCommandDown() && (code == ',' || ch == 0x431))              // ⌘, или ⌘б
     {
         openAudioSettings();
@@ -248,11 +452,14 @@ void MainComponent::timerCallback()
             grabKeyboardFocus();
 
     auto v = engine.view();
+    tutorialGone.reset();
+    engine.collectGarbage();
 
-    if (intro != nullptr && ! intro->begun() && (v.ready || t - createdAt > 1.5))
+    if (intro != nullptr && ! intro->begun() && (v.ready || t - introCreatedAt > 1.5))
     {
         intro->begin (t);
-        engine.playCue (Cue::jingle);
+        if (introSeconds > 0.0) engine.playClip();
+        else engine.playCue (Cue::jingle);
     }
 
     if (t - lastReloadCheck > 1.0)
@@ -277,15 +484,16 @@ void MainComponent::timerCallback()
     if (down && spaceDown && ! holdFired && t - spaceDownAt >= kHoldSeconds)
     {
         holdFired = true;
-        if (intro == nullptr && setEnd == nullptr)
-            onBack();
+        if (tutorial != nullptr) tutorial->hold();
+        else if (intro == nullptr && setEnd == nullptr) onBack();
     }
     if (! down && spaceDown)
     {
         spaceDown = false;
         if (! holdFired)
         {
-            if (intro != nullptr) intro->skip();
+            if (intro != nullptr) skipIntro();
+            else if (tutorial != nullptr) tutorial->tap();
             else if (setEnd != nullptr) { showSetEnd (false); selectSong (0); }
             else onTap();
         }

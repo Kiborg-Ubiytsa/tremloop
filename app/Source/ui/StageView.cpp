@@ -77,6 +77,20 @@ StageView::Layout StageView::layout() const
     return l;
 }
 
+juce::Rectangle<int> StageView::area (Area a) const
+{
+    const auto l = layout();
+    switch (a)
+    {
+        case Area::header:  return l.header;
+        case Area::now:     return l.now;
+        case Area::layers:  return l.layers;
+        case Area::setlist: return l.setlist;
+        case Area::key:     return l.key;
+    }
+    return {};
+}
+
 juce::Point<int> StageView::djangoHome() const
 {
     return DjangoStage::homeTopLeft (layout().dj, 4);
@@ -239,8 +253,10 @@ void StageView::paintLayers (juce::Graphics& g, juce::Rectangle<int> r, const to
         {
             const double done = std::fmod (v.beatPos - v.recFromBeat[(size_t) i] + total, total);
             note << txt ("пишется: такт ") << (int) (done / v.beatsPerBar) + 1 << txt (" из ") << v.bars;
+            if (sl.fx.kind != fx::Kind::none)
+                note << txt (" · обработка на ходу");
         }
-        else if (st == LayerState::loop && v.fxState[(size_t) i] == 1) note = describe (sl.fx) + txt (" · обрабатывается");
+        else if (st == LayerState::loop && v.fxState[(size_t) i] == 1) note = describe (sl.fx) + txt (" · догоняет");
         else if (st == LayerState::loop) note = describe (sl.fx);
         else note = describe (sl.fx);
 
@@ -269,10 +285,10 @@ void StageView::paintSetlist (juce::Graphics& g, juce::Rectangle<int> r, const t
     aside << frame.songIndex + 1 << txt (" из ") << list.size();
     auto body = panel (g, r, txt ("Сет-лист"), aside, p);
 
-    auto hints = body.removeFromBottom (76);
+    auto hints = body.removeFromBottom (96);
     body.removeFromBottom (8);
-    px::text (g, txt ("← → песня · ↑ ↓ темп · [ ] такты\nM метроном · S сигналы · T тема\nP править сет-лист · ⌘, звук"),
-              hints, 13.0f, p.inkDim, juce::Justification::bottomLeft, false, 3);
+    px::text (g, txt ("← → песня · ↑ ↓ темп · [ ] такты\nM метроном · S сигналы · T тема\nP править сет-лист · ⌘, звук\nH обучение · I интро"),
+              hints, 13.0f, p.inkDim, juce::Justification::bottomLeft, false, 4);
 
     const int rowH = 56, gap = 8;
     const int fit = juce::jmax (1, (body.getHeight() + gap) / (rowH + gap));

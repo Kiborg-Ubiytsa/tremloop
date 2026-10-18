@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 
 namespace tl
 {
@@ -17,13 +18,29 @@ Engine::~Engine()
     quit.store (true);
     if (worker.joinable())
         worker.join();
+    delete clip;
+    delete clipIncoming.load();
+    delete clipRetired.load();
+}
+
+void Engine::setClip (std::unique_ptr<Clip> c)
+{
+    collectGarbage();
+    delete clipIncoming.exchange (c.release(), std::memory_order_acq_rel);   // прежняя так и не дошла до звука
+}
+
+void Engine::collectGarbage()
+{
+    delete clipRetired.exchange (nullptr, std::memory_order_acq_rel);
 }
 
 void Engine::prepare (double sr)
 {
-    // фоновый поток мог взять слой в работу: дожидаемся, прежде чем трогать буферы
-    for (auto& j : jobs)
+    // фоновый поток мог взять слой в работу: отменяем и дожидаемся, прежде чем трогать буферы
+    for (int l = 0; l < kLayers; ++l)
     {
+        auto& j = jobs[(size_t) l];
+        j.liveGen.store (++gen[(size_t) l], std::memory_order_release);
         int expected = 1;
         j.state.compare_exchange_strong (expected, 0);
         while (j.state.load() == 2)
@@ -33,17 +50,20 @@ void Engine::prepare (double sr)
 
     sampleRate = sr > 0 ? sr : 48000.0;
     maxLen = (int64_t) std::ceil (sampleRate * kMaxLoopSeconds);
+    seamMax = (int64_t) std::llround (sampleRate * kSeamSeconds);
     for (int l = 0; l < kLayers; ++l)
     {
         raw[(size_t) l].assign ((size_t) maxLen, 0.0f);
         proc[(size_t) l].assign ((size_t) maxLen, 0.0f);
+        seam[(size_t) l].assign ((size_t) seamMax, 0.0f);
     }
     chip.prepare (sampleRate);
     running = false;
     pending = Action::none;
     countLeft = breakLeft = finaleLeft = pos = 0;
     layer.fill (LayerState::empty);
-    useProc.fill (false);
+    seamOn.fill (false);
+    procOn.fill (false);
     recCount.fill (0);
     recFrom.fill (0);
     publish();
@@ -101,9 +121,9 @@ bool Engine::layerFree (int l) noexcept
 void Engine::clearLayer (int l) noexcept
 {
     layer[(size_t) l] = LayerState::empty;
-    useProc[(size_t) l] = false;
-    ++gen[(size_t) l];
+    seamOn[(size_t) l] = procOn[(size_t) l] = false;
     auto& j = jobs[(size_t) l];
+    j.liveGen.store (++gen[(size_t) l], std::memory_order_release);   // фоновый поток бросит этот слой
     int s = j.state.load (std::memory_order_acquire);
     if (s == 1) j.state.compare_exchange_strong (s, 0);
     else if (s == 3) j.state.store (0);
@@ -145,11 +165,27 @@ void Engine::execute (Action a, int l) noexcept
             cue (Cue::error);
             return;
         }
-        layer[(size_t) target] = LayerState::rec;
-        recCount[(size_t) target] = 0;
-        recFrom[(size_t) target] = pos;
-        useProc[(size_t) target] = false;
-        ++gen[(size_t) target];
+        const auto t = (size_t) target;
+        layer[t] = LayerState::rec;
+        recCount[t] = 0;
+        recFrom[t] = pos;
+        seamOn[t] = procOn[t] = false;
+        auto& j = jobs[t];
+        j.liveGen.store (++gen[t], std::memory_order_release);
+        if (active.fx[t].kind != fx::Kind::none)
+        {
+            // обработка начинается вместе с записью: layerFree уже убедился, что фоновый поток слой отпустил
+            j.len = loopLen;
+            j.start = pos;
+            j.seamLen = std::min (seamMax, loopLen / 2);
+            j.grid = { sampleRate, spb, active.beatsPerBar };
+            j.params = active.fx[t];
+            j.gen = gen[t];
+            j.recorded.store (0, std::memory_order_relaxed);
+            j.done.store (0, std::memory_order_relaxed);
+            j.seamReady.store (false, std::memory_order_relaxed);
+            j.state.store (1, std::memory_order_release);
+        }
         cue (Cue::rec);
     }
     else if (a == Action::breakBar)
@@ -228,13 +264,50 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
     {
         seenCue = s;
         const auto c = (Cue) cueType.load();
-        if (c == Cue::jingle || c == Cue::fanfare) chip.trigger (c);   // звуки экранов играют всегда
+        if (c == Cue::jingle || c == Cue::fanfare || c == Cue::talk || c == Cue::talk2)
+            chip.trigger (c);   // звуки экранов играют всегда
         else cue (c);
     }
+
+    // музыка интро: подменяем, только когда интерфейс забрал прошлую старую
+    if (clipRetired.load (std::memory_order_acquire) == nullptr)
+        if (Clip* c = clipIncoming.exchange (nullptr, std::memory_order_acq_rel))
+        {
+            clipRetired.store (clip, std::memory_order_release);
+            clip = c;
+            clipPos = -1.0;
+        }
+    if (const uint32_t s = clipPlayReq.load (std::memory_order_acquire); s != seenClipPlay)
+    {
+        seenClipPlay = s;
+        if (clip != nullptr && clip->frames() > 1)
+        {
+            clipPos = 0.0;
+            clipGain = 1.0f;
+            clipFade = 0.0f;
+        }
+    }
+    if (const uint32_t s = clipStopReq.load (std::memory_order_acquire); s != seenClipStop)
+    {
+        seenClipStop = s;
+        if (clipPos >= 0.0)
+            clipFade = (float) (1.0 / (0.4 * sampleRate));
+    }
+    const double clipStep = clip != nullptr ? clip->sampleRate / sampleRate : 1.0;
+    const int64_t clipFrames = clip != nullptr ? clip->frames() : 0;
 
     const bool metro = metronomeOn.load (std::memory_order_relaxed);
     const bool monitor = monitorOn.load (std::memory_order_relaxed);
     float blockPeak = 0.0f;
+
+    // докуда фоновый поток обработал первый круг: дальше этого места слой звучит как сыграно
+    std::array<int64_t, kLayers> ready {};
+    std::array<bool, kLayers> hasFx {};
+    for (size_t l = 0; l < (size_t) kLayers; ++l)
+    {
+        hasFx[l] = running && layer[l] != LayerState::empty && active.fx[l].kind != fx::Kind::none;
+        ready[l] = hasFx[l] ? jobs[l].done.load (std::memory_order_acquire) : 0;
+    }
 
     for (int i = 0; i < n; ++i)
     {
@@ -273,13 +346,20 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
                 {
                     if (layer[l] == LayerState::loop)
                     {
-                        auto& j = jobs[l];
-                        if (! useProc[l] && pos == recFrom[l] && j.state.load (std::memory_order_acquire) == 3)
+                        float s = raw[l][(size_t) pos];
+                        bool processed = false;
+                        if (hasFx[l])
                         {
-                            useProc[l] = j.gen == gen[l];   // обработка готова — со своего круга слой звучит обработанным
-                            j.state.store (0);
+                            const auto& j = jobs[l];
+                            int64_t o = pos - recFrom[l];
+                            if (o < 0) o += loopLen;
+                            if (o == 0)   // стык готов — с этого круга начало петли берём из seam
+                                seamOn[l] = j.seamReady.load (std::memory_order_acquire);
+                            if (seamOn[l] && o < j.seamLen) { s = seam[l][(size_t) o]; processed = true; }
+                            else if (o < ready[l]) { s = proc[l][(size_t) pos]; processed = true; }
                         }
-                        loops += useProc[l] ? proc[l][(size_t) pos] : raw[l][(size_t) pos];
+                        procOn[l] = processed;
+                        loops += s;
                     }
                     else if (layer[l] == LayerState::rec)
                     {
@@ -289,15 +369,6 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
                             layer[l] = LayerState::loop;
                             closed = true;
                             cue (Cue::closed);
-                            if (active.fx[l].kind != fx::Kind::none)
-                            {
-                                auto& j = jobs[l];
-                                j.len = loopLen;
-                                j.grid = { sampleRate, spb, active.beatsPerBar };
-                                j.params = active.fx[l];
-                                j.gen = gen[l];
-                                j.state.store (1, std::memory_order_release);
-                            }
                         }
                     }
                 }
@@ -329,10 +400,37 @@ void Engine::process (const float* in, float* outL, float* outR, int n) noexcept
         }
 
         y += chip.next();
-        outL[i] = y;
+
+        float cl = 0.0f, cr = 0.0f;
+        if (clipPos >= 0.0)
+        {
+            const auto i0 = (int64_t) clipPos;
+            if (i0 + 1 >= clipFrames)
+                clipPos = -1.0;
+            else
+            {
+                const float fr = (float) (clipPos - (double) i0);
+                const auto a = (size_t) i0;
+                cl = (clip->left[a] + (clip->left[a + 1] - clip->left[a]) * fr) * clipGain;
+                cr = (clip->right[a] + (clip->right[a + 1] - clip->right[a]) * fr) * clipGain;
+                clipPos += clipStep;
+                if (clipFade > 0.0f && (clipGain -= clipFade) <= 0.0f)
+                    clipPos = -1.0;
+            }
+        }
         if (outR != nullptr)
-            outR[i] = y;
+        {
+            outL[i] = y + cl;
+            outR[i] = y + cr;
+        }
+        else
+            outL[i] = y + 0.5f * (cl + cr);
     }
+
+    // фоновому потоку — сколько уже записано: эти сэмплы он может читать
+    for (size_t l = 0; l < (size_t) kLayers; ++l)
+        if (hasFx[l] && layer[l] != LayerState::empty)
+            jobs[l].recorded.store (recCount[l], std::memory_order_release);
 
     peak = std::max (blockPeak, peak * 0.85f);
     everProcessed = true;
@@ -364,11 +462,12 @@ void Engine::publish() noexcept
         aLayer[l].store ((int) layer[l]);
         aRecFrom[l].store ((double) recFrom[l] / (double) spb);
         int fxs = 0;
-        if (layer[l] == LayerState::loop && active.fx[l].kind != fx::Kind::none)
-            fxs = useProc[l] ? 2 : 1;
+        if (running && layer[l] == LayerState::loop && active.fx[l].kind != fx::Kind::none)
+            fxs = procOn[l] ? 2 : 1;
         aFx[l].store (fxs);
     }
     aPeak.store (peak);
+    aClipPlaying.store (clipPos >= 0.0);
 }
 
 Engine::View Engine::view() const noexcept
@@ -397,25 +496,52 @@ Engine::View Engine::view() const noexcept
     v.executed = (Action) aExecuted.load();
     v.executedSeq = aExecSeq.load();
     v.inputPeak = aPeak.load();
+    v.clipPlaying = aClipPlaying.load();
     return v;
 }
 
 // ---------- фоновая обработка ----------
 
-void Engine::runJob (int l)
+void Engine::stepJob (int l)
 {
     auto& j = jobs[(size_t) l];
-    fx::process (j.params, j.grid, raw[(size_t) l].data(), proc[(size_t) l].data(), j.len);
-    j.state.store (3, std::memory_order_release);
+    const auto L = (size_t) l;
+    auto cancelled = [&j] { return j.liveGen.load (std::memory_order_acquire) != j.gen; };
+    const int64_t rec = j.recorded.load (std::memory_order_acquire);
+    const int64_t available = rec >= j.len ? std::numeric_limits<int64_t>::max() : rec;
+    constexpr int64_t kChunk = 8192;   // ~0,2 с звука за раз: между кусками проверяем, не отменили ли запись
+    for (;;)
+    {
+        if (cancelled())
+        {
+            j.state.store (0, std::memory_order_release);
+            return;
+        }
+        const int64_t before = j.stream.produced();
+        const int64_t now = j.stream.pump (raw[L].data(), available, proc[L].data(), seam[L].data(), kChunk);
+        j.done.store (std::min (now, j.len), std::memory_order_release);
+        if (j.stream.finished())
+        {
+            fx::blendSeam (seam[L].data(), proc[L].data(), j.len, j.start, j.seamLen, j.seamLen * 2 / 5);
+            j.seamReady.store (true, std::memory_order_release);
+            j.state.store (3, std::memory_order_release);
+            return;
+        }
+        if (now == before)
+            return;   // обработали всё, что успели записать
+    }
 }
 
 void Engine::pumpJobs()
 {
     for (int l = 0; l < kLayers; ++l)
     {
+        auto& j = jobs[(size_t) l];
         int expected = 1;
-        if (jobs[(size_t) l].state.compare_exchange_strong (expected, 2))
-            runJob (l);
+        if (j.state.compare_exchange_strong (expected, 2, std::memory_order_acq_rel))
+            j.stream.reset (j.params, j.grid, j.len, j.start, j.seamLen);
+        if (j.state.load (std::memory_order_acquire) == 2)   // 2 ставит только этот поток
+            stepJob (l);
     }
 }
 
@@ -424,7 +550,7 @@ void Engine::workerLoop()
     while (! quit.load())
     {
         pumpJobs();
-        std::this_thread::sleep_for (std::chrono::milliseconds (15));
+        std::this_thread::sleep_for (std::chrono::milliseconds (5));
     }
 }
 

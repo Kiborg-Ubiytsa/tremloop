@@ -25,6 +25,8 @@ namespace
                                       { 0.14f, 0.065f, 0, 76, 0.45f, 0.25f }, { 0.21f, 0.065f, 0, 78, 0.45f, 0.25f },
                                       { 0.28f, 0.300f, 0, 81, 0.45f, 0.25f } };
     constexpr ChipNote errorNotes[] = { { 0.0f, 0.08f, 0, 45, 0.40f, 0.5f }, { 0.12f, 0.08f, 0, 45, 0.40f, 0.5f } };
+    constexpr ChipNote talkNotes[] = { { 0.0f, 0.030f, 0, 74, 0.26f, 0.250f } };
+    constexpr ChipNote talk2Notes[] = { { 0.0f, 0.030f, 0, 79, 0.26f, 0.250f } };
 
     // Джингл интро: свой мотив в цыганском духе (не цитата), 180 bpm, свинг 2:1.
     // Ла помп: треугольник на 1 и 3, «чоп» второго пульса и щётка шумом на 2 и 4; финал — Am6 и тремоло.
@@ -150,6 +152,8 @@ Chip::Score Chip::score (Cue c) noexcept
         case Cue::brk:      return make (brkNotes);
         case Cue::fin:      return make (finNotes);
         case Cue::error:    return make (errorNotes);
+        case Cue::talk:     return make (talkNotes, 0.0f);
+        case Cue::talk2:    return make (talk2Notes, 0.0f);
         case Cue::jingle:   return { jingleNotes, (int) std::size (jingleNotes), jingleLength };
         case Cue::fanfare:  return { fanfareNotes, (int) std::size (fanfareNotes), fanfareLength };
         default:            return {};

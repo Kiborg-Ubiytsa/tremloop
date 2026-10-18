@@ -1,0 +1,67 @@
+#pragma once
+
+#include <functional>
+
+#include "ui/Theme.h"
+
+namespace tl
+{
+/**
+    Обучение при первом запуске: Джанго рассказывает, как играть, в окне диалога в духе приставки.
+    Окно поверх сцены: всё вокруг притушено шахматкой, нужная часть экрана подсвечена латунной рамкой.
+    Управление то же, что на сцене: тап — дальше, держать — назад. Два шага ждут настоящего тапа и удержания.
+    Esc — пропустить. Снова открыть — клавиша H.
+*/
+class TutorialView final : public juce::Component, private juce::Timer
+{
+public:
+    /** Что подсвечивать на сцене. */
+    enum class Target { none, header, now, layers, setlist, key };
+
+    TutorialView (Theme& theme, std::function<juce::Rectangle<int> (Target)> targetRect);
+
+    void tap();     // пробел коротко или клик
+    void hold();    // пробел держали 0,8 с
+
+    /** Звук на событие: голос по слогам, учебный тап или удержание удались, не то нажатие. */
+    enum class Sound { blipLow, blipHigh, tapOk, holdOk, wrong };
+
+    std::function<void()> onFinished;           // дошли до конца
+    std::function<void (Sound)> onSound;
+
+    void paint (juce::Graphics& g) override;
+    void mouseUp (const juce::MouseEvent&) override { tap(); }
+
+private:
+    enum class Wait { next, tap, hold };
+    struct Step
+    {
+        const char* text;
+        Target target;
+        Wait wait;
+        const sprites::Bitmap* a;   // поза, пока говорит, — чередуется с b
+        const sprites::Bitmap* b;
+        bool flip;
+    };
+    static const Step steps[];
+    static const int numSteps;
+
+    void timerCallback() override;
+    void go (int index);
+    void layout();
+    int revealed() const;
+    bool typing() const { return revealed() < glyphs.getNumGlyphs(); }
+
+    Theme& theme;
+    std::function<juce::Rectangle<int> (Target)> rect;
+    int index = 0, lastBlip = 0, syllable = 0;
+    double stepAt = 0.0, shakeAt = -9.0, cheerAt = -9.0, openedAt = 0.0;
+    bool typedOut = false;
+
+    // раскладка текущего шага: пересчитывается при смене шага или размера окна
+    int laidIndex = -1, laidW = 0, laidH = 0;
+    juce::GlyphArrangement glyphs;
+    juce::Rectangle<int> spot, dialog;
+    int textHeight = 0;
+};
+} // namespace tl

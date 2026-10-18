@@ -13,7 +13,8 @@ target_sources (Tremoloop PRIVATE
     Source/ui/Theme.cpp
     Source/ui/DjangoStage.cpp
     Source/ui/IntroView.cpp
-    Source/ui/StageView.cpp)
+    Source/ui/StageView.cpp
+    Source/ui/TutorialView.cpp)
 
 target_include_directories (Tremoloop PRIVATE Source)
 
