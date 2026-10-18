@@ -4,7 +4,13 @@ juce_add_gui_app (Tremoloop
     BUNDLE_ID "com.tremoloop.app"
     VERSION ${PROJECT_VERSION}
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "TREMOLOOP слушает домру через аудиоинтерфейс, чтобы записывать петли.")
+    MICROPHONE_PERMISSION_TEXT "TREMOLOOP слушает домру через аудиоинтерфейс, чтобы записывать петли."
+    # иконка своя, из tools/gen.py: JUCE пересчитал бы её из одной картинки со сглаживанием
+    PLIST_TO_MERGE "<plist><dict><key>CFBundleIconFile</key><string>AppIcon</string></dict></plist>")
+
+# пиксельная иконка всех размеров macOS — в Contents/Resources бандла
+target_sources (Tremoloop PRIVATE Resources/AppIcon.icns)
+set_source_files_properties (Resources/AppIcon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 
 target_sources (Tremoloop PRIVATE
     Source/Main.cpp

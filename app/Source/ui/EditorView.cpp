@@ -419,7 +419,6 @@ private:
 EditorView::EditorView (Theme& t, Setlist& s, int selected)
     : theme (t), list (s), sel (juce::jlimit (0, juce::jmax (0, s.size() - 1), selected)),
       btnDone (t, txt ("Готово"), "Esc", PixelButton::Style::primary),
-      btnFile (t, txt ("Файл"), txt ("Открыть setlist.json")),
       btnAdd (t, txt ("+ Песня")),
       btnCopy (t, txt ("Копия")),
       btnUp (t, {}, txt ("Выше")),
@@ -439,11 +438,10 @@ EditorView::EditorView (Theme& t, Setlist& s, int selected)
         v->setWantsKeyboardFocus (false);
         addAndMakeVisible (v);
     }
-    for (auto* b : { &btnDone, &btnFile, &btnAdd, &btnCopy, &btnUp, &btnDown, &btnDelete })
+    for (auto* b : { &btnDone, &btnAdd, &btnCopy, &btnUp, &btnDown, &btnDelete })
         addAndMakeVisible (b);
 
     btnDone.onClick = [this] { if (onClose) onClose (sel); };
-    btnFile.onClick = [this] { if (onOpenFile) onOpenFile(); };
     btnAdd.onClick = [this]
     {
         sel = list.add (Setlist::blank(), sel + 1);
@@ -571,8 +569,6 @@ void EditorView::resized()
     r.removeFromTop (gap);
     auto h = header;
     btnDone.setBounds (h.removeFromRight (160).withSizeKeepingCentre (160, 44));
-    h.removeFromRight (8);
-    btnFile.setBounds (h.removeFromRight (104).withSizeKeepingCentre (104, 44));
 
     leftPanel = r.removeFromLeft (W >= 1400 ? 416 : 352);
     r.removeFromLeft (gap);

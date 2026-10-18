@@ -441,7 +441,6 @@ void MainComponent::openEditor()
         else if (index == songIndex)
             engine.configure (setlist[songIndex].config());
     };
-    editor->onOpenFile = [this] { openSetlistFile(); };
     addAndMakeVisible (*editor);
     editor->setBounds (getLocalBounds());
     if (tips) tips->toFront (false);
@@ -664,13 +663,5 @@ void MainComponent::timerCallback()
     f.cue = cueText (nextStep (v, breakDone, finaleDone), v);
     f.hint = t < hintUntil ? hintText : juce::String();
     stage.setFrame (f);
-}
-
-void MainComponent::openSetlistFile()
-{
-    if (! setlist.file().existsAsFile())
-        setlist.save();
-    if (! setlist.file().startAsProcess())
-        setlist.file().revealToUser();
 }
 } // namespace tl

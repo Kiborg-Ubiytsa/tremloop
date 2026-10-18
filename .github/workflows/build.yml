@@ -4,10 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
+
+# релизы со ссылкой на скачивание
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   macos:
+    if: github.event.action != 'closed'
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -57,10 +67,56 @@ jobs:
           codesign --verify --deep --strict --verbose=1 "$APP"
           echo "::notice title=Подпись::$(codesign -dv "$APP" 2>&1 | grep -E 'Signature|Identifier=' | tr '\n' ' ')"
           echo "::notice title=Приложение::${APP#build/}, $(du -sh "$APP" | cut -f1), $(lipo -archs "$BIN"), macOS ≥ $(otool -l "$BIN" | awk '/minos/{print $2; exit}')"
+          ICON="$APP/Contents/Resources/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP/Contents/Info.plist").icns"
+          if [ -f "$ICON" ]; then echo "::notice title=Иконка::${ICON##*/}, $(wc -c < "$ICON" | tr -d ' ') байт"; else echo "::error title=Иконка::нет $ICON"; exit 1; fi
           # ditto сохраняет права и подпись; архив GitHub сам их теряет, поэтому zip внутри zip
           ditto -c -k --keepParent "$APP" TREMOLOOP-macos-arm64.zip
+          # образ диска для скачивания по ссылке: приложение и ярлык «Программы», чтобы перетащить
+          mkdir dmg
+          ditto "$APP" dmg/TREMOLOOP.app
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname TREMOLOOP -srcfolder dmg -fs HFS+ -format UDZO -ov TREMOLOOP.dmg
+          codesign --verify --deep --strict "dmg/TREMOLOOP.app"
 
       - uses: actions/upload-artifact@v4
         with:
           name: TREMOLOOP-macos-arm64
           path: TREMOLOOP-macos-arm64.zip
+
+      # main — постоянная ссылка на последнюю версию; пулл-реквест — своя ссылка на проверку, до слияния
+      - name: Ссылка на скачивание
+        if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          VERSION=$(sed -n 's/^project (TREMOLOOP VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          cat > notes.md <<'NOTES'
+          Скачай `TREMOLOOP.dmg`, открой и перетащи TREMOLOOP в «Программы». Интернет программе не нужен.
+
+          Первый запуск: macOS скажет, что не может проверить разработчика, — программа подписана только локально. Нажми «Готово», открой «Системные настройки → Конфиденциальность и безопасность», внизу у строки про TREMOLOOP нажми «Всё равно открыть» и подтверди паролем. Это один раз для каждой скачанной версии.
+          NOTES
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            TAG="v$VERSION-$GITHUB_RUN_NUMBER"
+            gh release create "$TAG" TREMOLOOP.dmg --target "$GITHUB_SHA" --latest \
+              --title "TREMOLOOP $VERSION · сборка $GITHUB_RUN_NUMBER" --notes-file notes.md
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TREMOLOOP.dmg"
+          else
+            TAG="pr-$PR"
+            gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true
+            gh release create "$TAG" TREMOLOOP.dmg --target "$PR_SHA" --prerelease \
+              --title "Проверка: $PR_TITLE" --notes-file notes.md
+            URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/TREMOLOOP.dmg"
+          fi
+          echo "::notice title=Скачать::$URL"
+
+  # пулл-реквест закрыт — его ссылка на проверку больше не нужна
+  cleanup:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "pr-${{ github.event.pull_request.number }}" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true

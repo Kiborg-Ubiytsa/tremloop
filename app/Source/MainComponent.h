@@ -83,7 +83,6 @@ private:
     void toggleTheme();
     void hint (const juce::String& text, bool error = true, double seconds = 2.5);
     bool blockedWhileRunning (const juce::String& what);
-    void openSetlistFile();
     static double now();
 
     static constexpr double kHoldSeconds = 0.8;

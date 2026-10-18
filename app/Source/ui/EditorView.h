@@ -13,7 +13,7 @@ namespace tl
 /**
     Редактор сет-листа и песен — экран поверх сцены, открывается на стопе (кнопка «Править», клавиша P).
     Слева песни: выбрать, добавить, копия, переставить, удалить. Справа песня: название, тональность, форма,
-    темп, размер, такты и слои с обработкой. Всё сохраняется в setlist.json сразу, кнопки «Сохранить» нет.
+    темп, размер, такты и слои с обработкой. Всё сохраняется сразу, кнопки «Сохранить» нет.
 
     Здесь единственное место, где пробел печатает пробел: в текстовых полях. Кнопки фокус не берут.
 */
@@ -25,7 +25,6 @@ public:
 
     std::function<void (int selected)> onClose;                    // «Готово» или Esc
     std::function<void (int index, bool structural)> onChanged;    // песня поменялась; structural — список
-    std::function<void()> onOpenFile;
 
     /** Сет-лист перечитан из файла снаружи — показать заново. */
     void refresh();
@@ -49,7 +48,7 @@ private:
     int sel = 0;
     double deleteArmedAt = -1.0;
 
-    PixelButton btnDone, btnFile, btnAdd, btnCopy, btnUp, btnDown, btnDelete;
+    PixelButton btnDone, btnAdd, btnCopy, btnUp, btnDown, btnDelete;
     std::unique_ptr<ListPane> listPane;
     std::unique_ptr<FormPane> formPane;
     juce::Viewport listView, formView;
