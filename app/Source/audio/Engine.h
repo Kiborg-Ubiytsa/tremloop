@@ -3,7 +3,11 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <thread>
 #include <vector>
+
+#include "audio/Chip.h"
+#include "audio/LayerFx.h"
 
 namespace tl
 {
@@ -15,104 +19,159 @@ enum class LayerState : int
     loop = 2
 };
 
+/** Реплика, которую пробел ставит «на взвод». */
+enum class Action : int
+{
+    none = 0,
+    record = 1,     // встаёт на сильную долю (или на замыкание текущей записи)
+    breakBar = 2,   // брейк: петля молчит такт; встаёт на сильную долю
+    finale = 3      // финал: в конце квадрата петля звучит ещё доль 2 и гаснет, песня кончилась
+};
+
+/** Песня так, как её видит ядро. Меняется только на стопе. */
+struct SongConfig
+{
+    double bpm = 180.0;
+    int bars = 8;
+    int beatsPerBar = 4;
+    int layers = 4;                          // сколько слоёв в песне, 1…4
+    std::array<fx::Params, 4> fx {};
+};
+
 /**
     Звуковое ядро TREMOLOOP. Чистый C++ без JUCE, чтобы его можно было тестировать отдельно.
 
-    Модель: у песни один квадрат длиной bars × beatsPerBar долей. Все слои — ровно один квадрат,
-    выровнены по общей позиции pos. Пробел ставит реплику «на взвод», и она срабатывает
-    на ближайшей сильной доле, а если идёт запись — в момент, когда слой замкнётся.
+    Квадрат длиной bars × beatsPerBar долей; все слои — ровно один квадрат, выровнены по общей позиции.
+    Обработка слоя (бас, помпа) идёт в фоновом потоке после записи и включается со следующего круга слоя.
 
-    Потоки: process() — только звуковой поток. tap(), back(), set*() и view() — любой поток,
-    общение через атомики, без блокировок и выделения памяти в звуковом потоке.
+    Потоки: process() — только звуковой поток. Остальное — поток интерфейса; общение через атомики,
+    без блокировок и выделения памяти в звуковом потоке.
 */
 class Engine
 {
 public:
     static constexpr int kLayers = 4;
-    static constexpr double kMaxLoopSeconds = 60.0;
+    static constexpr double kMaxLoopSeconds = 45.0;
 
-    /** Вызывать вне звукового потока: выделяет буферы слоёв. */
+    explicit Engine (bool backgroundWorker = true);
+    ~Engine();
+
+    /** Вне звукового потока: выделяет буферы. */
     void prepare (double sampleRate);
 
     /** Звуковой поток. in может быть nullptr (входа нет). */
     void process (const float* in, float* outL, float* outR, int numSamples) noexcept;
 
-    // --- команды из интерфейса ---
-    void tap() noexcept { tapRequests.fetch_add (1, std::memory_order_release); }
-    void back() noexcept { backRequests.fetch_add (1, std::memory_order_release); }
-    void setTempo (double bpm) noexcept;          // применяется, когда транспорт стоит
-    void setBars (int bars) noexcept;             // 1…16, применяется, когда транспорт стоит
+    // --- команды интерфейса ---
+    void configure (const SongConfig& c);           // только на стопе
+    void start() noexcept { startReq.fetch_add (1, std::memory_order_release); }
+    void arm (Action a, int layer = 0) noexcept;
+    void back() noexcept { backReq.fetch_add (1, std::memory_order_release); }
+    void stop() noexcept { stopReq.fetch_add (1, std::memory_order_release); }
+    void playCue (Cue c) noexcept;
     void setMetronome (bool on) noexcept { metronomeOn.store (on); }
+    void setCueSounds (bool on) noexcept { cueSoundsOn.store (on); }
     void setMonitor (bool on) noexcept { monitorOn.store (on); }
+
+    /** Для проверок без фонового потока: обработать слои синхронно. */
+    void pumpJobs();
 
     /** Снимок для интерфейса. */
     struct View
     {
+        bool ready = false;           // звук уже идёт
         bool running = false;
         bool countIn = false;
-        bool armed = false;
         bool breakOn = false;
+        bool finaleOn = false;
         bool metronome = true;
+        bool cueSounds = true;
         double bpm = 180.0;
         int bars = 8;
         int beatsPerBar = 4;
-        double beatPos = 0.0;          // позиция в долях внутри квадрата (во время отсчёта — внутри такта отсчёта)
+        int songLayers = 4;
+        double beatPos = 0.0;          // доли внутри квадрата (во время отсчёта — внутри такта отсчёта)
         std::array<LayerState, kLayers> layers {};
-        std::array<double, kLayers> recFromBeat {};   // откуда пишется слой, в долях
+        std::array<double, kLayers> recFromBeat {};
+        std::array<int, kLayers> fxState {};   // 0 — как сыграно, 1 — обрабатывается, 2 — обработан и звучит
+        Action pending = Action::none;
+        int pendingLayer = -1;
+        uint32_t executedSeq = 0;
+        Action executed = Action::none;
         float inputPeak = 0.0f;
     };
     View view() const noexcept;
 
-    /** Что сделает следующий тап — для подписи на клавише-пробеле. */
-    enum class NextCue { start, record, breakBar };
-    static NextCue nextCue (const View& v) noexcept;
-    static int firstEmpty (const View& v) noexcept;
-
 private:
-    void start() noexcept;
-    void fire() noexcept;
+    struct Job
+    {
+        std::atomic<int> state { 0 };   // 0 нет, 1 заказана, 2 в работе, 3 готова
+        int64_t len = 0;
+        fx::Grid grid;
+        fx::Params params;
+        uint32_t gen = 0;
+    };
+
+    void startTransport() noexcept;
+    void execute (Action a, int layer) noexcept;
     void handleBack() noexcept;
-    void triggerClick (bool accent) noexcept;
-    float nextClick() noexcept;
+    void clearLayer (int l) noexcept;
+    bool layerFree (int l) noexcept;
     int recordingLayer() const noexcept;
+    void cue (Cue c) noexcept;
     void publish() noexcept;
+    void workerLoop();
+    void runJob (int l);
 
-    // --- состояние звукового потока ---
+    // --- звуковой поток ---
     double sampleRate = 48000.0;
+    SongConfig active;
     bool running = false;
-    bool armed = false;
-    int64_t spb = 16000;          // сэмплов в доле
-    int64_t barLen = 64000;
-    int64_t loopLen = 512000;
-    int64_t maxLen = 0;
-    int64_t pos = 0;
-    int64_t countLeft = 0;
-    int64_t breakLeft = 0;
-    int beatsPerBar = 4;
-    int bars = 8;
-    double bpm = 180.0;
+    int64_t spb = 16000, barLen = 64000, loopLen = 512000, maxLen = 0;
+    int64_t pos = 0, countLeft = 0, breakLeft = 0, finaleLeft = 0, finaleLen = 1;
+    Action pending = Action::none;
+    int pendingLayer = 0;
     std::array<LayerState, kLayers> layer {};
-    std::array<int64_t, kLayers> recCount {};
-    std::array<int64_t, kLayers> recFrom {};
-    std::array<std::vector<float>, kLayers> buffers;
-    int seenTaps = 0, seenBacks = 0;
+    std::array<int64_t, kLayers> recCount {}, recFrom {};
+    std::array<uint32_t, kLayers> gen {};
+    std::array<bool, kLayers> useProc {};
+    std::array<std::vector<float>, kLayers> raw, proc;
+    std::array<Job, kLayers> jobs;
+    uint32_t seenStart = 0, seenArm = 0, seenBack = 0, seenStop = 0, seenCue = 0;
+    uint32_t execSeq = 0;
+    Action execType = Action::none;
     float peak = 0.0f;
-
-    // щелчок метронома: пульсовая волна, как у приставки
-    double clickPhase = 0.0, clickFreq = 1046.5;
-    int64_t clickLeft = 0, clickLen = 1;
+    bool everProcessed = false;
+    Chip chip;
 
     // --- общие с интерфейсом ---
-    std::atomic<int> tapRequests { 0 }, backRequests { 0 };
-    std::atomic<double> wantBpm { 180.0 };
-    std::atomic<int> wantBars { 8 };
-    std::atomic<bool> metronomeOn { true }, monitorOn { true };
+    std::array<SongConfig, 2> cfg {};
+    std::atomic<int> cfgIndex { 0 };
+    std::atomic<uint32_t> startReq { 0 }, armReq { 0 }, backReq { 0 }, stopReq { 0 }, cueReq { 0 };
+    std::atomic<int> armType { 0 }, armLayer { 0 }, cueType { 0 };
+    std::atomic<bool> metronomeOn { true }, cueSoundsOn { true }, monitorOn { true };
 
-    std::atomic<bool> aRunning { false }, aCountIn { false }, aArmed { false }, aBreak { false };
+    std::atomic<bool> aReady { false }, aRunning { false }, aCountIn { false }, aBreak { false }, aFinale { false };
     std::atomic<double> aBeatPos { 0.0 }, aBpm { 180.0 };
-    std::atomic<int> aBars { 8 };
-    std::array<std::atomic<int>, kLayers> aLayer {};
+    std::atomic<int> aBars { 8 }, aBeats { 4 }, aSongLayers { 4 }, aPending { 0 }, aPendingLayer { -1 }, aExecuted { 0 };
+    std::atomic<uint32_t> aExecSeq { 0 };
+    std::array<std::atomic<int>, kLayers> aLayer {}, aFx {};
     std::array<std::atomic<double>, kLayers> aRecFrom {};
     std::atomic<float> aPeak { 0.0f };
+
+    // --- фоновая обработка ---
+    bool useWorker;
+    std::atomic<bool> quit { false };
+    std::thread worker;
 };
+
+/** Что сделает следующий тап пробела. Логика сценария песни — в одном месте и с проверками. */
+enum class Step { start, countIn, record, breakBar, finale, nextSong };
+struct NextStep
+{
+    Step step = Step::start;
+    int layer = -1;           // для record
+    bool afterClose = false;  // record/break во время записи: сработает, когда слой замкнётся
+};
+NextStep nextStep (const Engine::View& v, bool breakDone, bool finaleDone) noexcept;
 } // namespace tl

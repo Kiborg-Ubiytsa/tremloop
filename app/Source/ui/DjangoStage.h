@@ -19,9 +19,14 @@ public:
     void update (const Engine::View& v, double nowSeconds);
     void paint (juce::Graphics& g, juce::Rectangle<int> area, const tokens::Palette& p, int scale = 4);
     void setReducedMotion (bool r) noexcept { reduce = r; }
+    /** Пока Джанго летит в интро на своё место, сцена его не рисует. */
+    void setHidden (bool h) noexcept { hidden = h; }
+
+    /** Левый верхний угол спрайта в покое — точка, куда приземляется Джанго из интро. */
+    static juce::Point<int> homeTopLeft (juce::Rectangle<int> area, int scale = 4);
 
 private:
-    enum class React { none, rec, closed, brk, undo };
+    enum class React { none, rec, closed, brk, undo, fin };
     struct Note { int dx; double born; int colour; };   // 0 неон, 1 бархат, 2 латунь
     struct Puff { int x, y; double born; int dir; };
 
@@ -29,7 +34,8 @@ private:
     void burst (int colour, int n);
 
     Engine::View view, prev;
-    bool hasPrev = false, reduce = false;
+    bool hasPrev = false, reduce = false, hidden = false;
+    uint32_t lastExec = 0;
     double absBeats = 0.0, lastNow = 0.0;
     React react = React::none;
     double reactAt = 0.0, reactLen = 0.0;

@@ -3,24 +3,38 @@
 #include <functional>
 
 #include "audio/Engine.h"
+#include "song/Setlist.h"
 #include "ui/DjangoStage.h"
 #include "ui/Theme.h"
 
 namespace tl
 {
 /**
-    Экран сцены по эталону StageScreen из брендбука (1470×956, MacBook Air 13″):
-    шапка, «сейчас» (счётчик + Джанго на квадрате), слои, подсказки, клавиша-пробел.
+    Экран сцены по эталону StageScreen из брендбука: шапка, «сейчас» (счётчик + Джанго на квадрате),
+    слои песни, сет-лист, клавиша-пробел. Раскладка подстраивается под высоту окна.
 */
 class StageView final : public juce::Component
 {
 public:
     explicit StageView (Theme& themeToUse) : theme (themeToUse) {}
 
-    /** Раз в кадр из MainComponent. hold — сколько держат пробел, 0…1. */
-    void setFrame (const Engine::View& v, double hold, double nowSeconds);
+    struct Frame
+    {
+        Engine::View v;
+        double hold = 0.0;              // сколько держат пробел, 0…1
+        double now = 0.0;               // секунды
+        const Setlist* setlist = nullptr;
+        int songIndex = 0;
+        juce::String cue;               // что сделает следующий тап
+        juce::String hint;              // временная подсказка вместо «По пробелу»
+    };
+    void setFrame (const Frame& f);
 
-    std::function<void()> onAudioSettings, onToggleTheme, onToggleMetronome;
+    std::function<void()> onAudioSettings, onToggleTheme, onToggleMetronome, onToggleCues, onOpenSetlist;
+
+    /** Где стоит Джанго в покое — для интро. В координатах этого компонента. */
+    juce::Point<int> djangoHome() const;
+    void setDjangoHidden (bool h) { django.setHidden (h); repaint(); }
 
     void paint (juce::Graphics& g) override;
     void mouseUp (const juce::MouseEvent& e) override;
@@ -28,22 +42,25 @@ public:
 private:
     struct Layout
     {
-        juce::Rectangle<int> header, now, layers, help, key, btnAudio, btnTheme, btnMetro;
+        int gap = 24;
+        bool compact = false;
+        juce::Rectangle<int> header, title, meter, btnMetro, btnCues, btnTheme, btnAudio;
+        juce::Rectangle<int> now, counter, dj, layers, setlist, setlistTitle, key;
     };
     Layout layout() const;
 
     void paintHeader (juce::Graphics& g, const Layout& l, const tokens::Palette& p);
-    void paintNow (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p);
+    void paintNow (juce::Graphics& g, const Layout& l, const tokens::Palette& p);
     void paintLayers (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p);
-    void paintHelp (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p);
+    void paintSetlist (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p);
     void paintKey (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p);
-    void paintButton (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text, bool on, const tokens::Palette& p);
     juce::Rectangle<int> panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title,
                                 const juce::String& aside, const tokens::Palette& p);
+    const Song& song() const;
 
     Theme& theme;
-    Engine::View view;
-    double hold = 0.0, now = 0.0, beatClock = 0.0;
+    Frame frame;
+    double beatClock = 0.0;
     DjangoStage django;
 };
 } // namespace tl

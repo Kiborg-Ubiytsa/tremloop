@@ -13,6 +13,7 @@ namespace tl::tokens
         juce::Colour panel;
         juce::Colour well;
         juce::Colour wellLedge;
+        juce::Colour brick;
         juce::Colour frame;
         juce::Colour ink;
         juce::Colour inkDim;
@@ -43,6 +44,7 @@ namespace tl::tokens
         juce::Colour (0xff1e1727u),
         juce::Colour (0xff2b2136u),
         juce::Colour (0xff08060bu),
+        juce::Colour (0xff54466bu),
         juce::Colour (0xff705e88u),
         juce::Colour (0xfff3e6c9u),
         juce::Colour (0xffa998bau),
@@ -73,6 +75,7 @@ namespace tl::tokens
         juce::Colour (0xfffaf3e3u),
         juce::Colour (0xffe3d5b7u),
         juce::Colour (0xffb9a782u),
+        juce::Colour (0xffb09872u),
         juce::Colour (0xff857058u),
         juce::Colour (0xff1d1624u),
         juce::Colour (0xff5a4b67u),
@@ -115,8 +118,8 @@ namespace tl::tokens
     constexpr float typeDisplaySize = 32.0f;
     constexpr float typeTitleSize = 16.0f;
     constexpr float typeMicroSize = 8.0f;
-    constexpr float typeCueSize = 32.0f;
-    constexpr float typeLeadSize = 24.0f;
-    constexpr float typeBodySize = 18.0f;
+    constexpr float typeCueSize = 28.0f;
+    constexpr float typeLeadSize = 22.0f;
+    constexpr float typeBodySize = 16.0f;
     constexpr float typeSmallSize = 14.0f;
 }

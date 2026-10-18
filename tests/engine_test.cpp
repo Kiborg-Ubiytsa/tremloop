@@ -1,26 +1,34 @@
-// Проверки звукового ядра без звуковой карты: python не нужен, JUCE не нужен.
-// Сборка: cmake собирает цель tremoloop_engine_tests, запуск — ctest.
-#include "../app/Source/audio/Engine.h"
+// Проверки звукового ядра без звуковой карты и без JUCE.
+// Сборка: цель tremoloop_engine_tests, запуск — ctest.
+#include "audio/Engine.h"
+#include "audio/LayerFx.h"
 
 #include <cmath>
 #include <cstdio>
 #include <vector>
 
-using tl::Engine;
-using tl::LayerState;
+using namespace tl;
 
 static int failures = 0;
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        if (! (cond)) { std::printf ("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++failures; } \
+#define CHECK(cond)                                                                                  \
+    do {                                                                                             \
+        if (! (cond)) { std::printf ("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond); ++failures; }   \
     } while (0)
+
+// 1000 Гц, 180 bpm → доля 333 сэмпла, такт 1332, квадрат из 2 тактов = 2664
+static constexpr long spb = 333, bar = 4 * spb, loop = 2 * bar;
 
 struct Rig
 {
-    Engine e;
+    Engine e { false };
     std::vector<float> in, l, r;
-    Rig() { e.setTempo (180.0); e.setBars (2); e.setMonitor (false); e.setMetronome (false); e.prepare (1000.0); }
-    // прогоняет n сэмплов блоками по 64 с постоянным входом x
+    explicit Rig (int layers = 4, SongConfig c = {})
+    {
+        c.bpm = 180.0; c.bars = 2; c.beatsPerBar = 4; c.layers = layers;
+        e.setMonitor (false); e.setMetronome (false); e.setCueSounds (false);
+        e.prepare (1000.0);
+        e.configure (c);
+    }
     void run (long n, float x = 0.0f)
     {
         while (n > 0)
@@ -31,97 +39,188 @@ struct Rig
             n -= b;
         }
     }
+    void runSine (long n, double hz, double sr, long& t)
+    {
+        while (n > 0)
+        {
+            const int b = (int) std::min<long> (64, n);
+            in.resize ((size_t) b); l.assign ((size_t) b, 0); r.assign ((size_t) b, 0);
+            for (int i = 0; i < b; ++i, ++t) in[(size_t) i] = 0.5f * (float) std::sin (2 * M_PI * hz * (double) t / sr);
+            e.process (in.data(), l.data(), r.data(), b);
+            n -= b;
+        }
+    }
+    Engine::View v() const { return e.view(); }
 };
 
 int main()
 {
-    // 1000 Гц, 180 bpm → доля 333 сэмпла, такт 1332, квадрат из 2 тактов = 2664
-    const long spb = 333, bar = 4 * spb, loop = 2 * bar;
-
-    {   // старт: такт отсчёта, потом сразу запись первого слоя
+    {   // старт: такт отсчёта, потом сразу запись первого слоя, через квадрат — петля
         Rig t;
-        t.e.tap();
+        t.e.start();
         t.run (1);
-        auto v = t.e.view();
-        CHECK (v.running && v.countIn);
+        CHECK (t.v().running && t.v().countIn);
         t.run (bar);
-        v = t.e.view();
-        CHECK (! v.countIn);
-        CHECK (v.layers[0] == LayerState::rec);
-        // пишем квадрат постоянным сигналом 0.5
+        CHECK (! t.v().countIn);
+        CHECK (t.v().layers[0] == LayerState::rec);
         t.run (loop - 1, 0.5f);
-        v = t.e.view();
-        CHECK (v.layers[0] == LayerState::loop);
-        // следующий проход: слышим записанное
+        CHECK (t.v().layers[0] == LayerState::loop);
         t.run (100, 0.0f);
         CHECK (std::abs (t.l.back() - 0.5f) < 1e-6f);
+        CHECK (t.v().executed == Action::record);
     }
 
-    {   // тап во время записи: следующий слой стартует ровно в момент замыкания
+    {   // запись на взводе во время записи: следующий слой стартует ровно в момент замыкания
         Rig t;
-        t.e.tap();
+        t.e.start();
         t.run (bar + 10);
-        CHECK (t.e.view().layers[0] == LayerState::rec);
-        t.e.tap();
+        t.e.arm (Action::record, 1);
         t.run (1);
-        CHECK (t.e.view().armed);
+        CHECK (t.v().pending == Action::record);
         t.run (loop);
-        auto v = t.e.view();
-        CHECK (v.layers[0] == LayerState::loop);
-        CHECK (v.layers[1] == LayerState::rec);
-        CHECK (! v.armed);
+        CHECK (t.v().layers[0] == LayerState::loop);
+        CHECK (t.v().layers[1] == LayerState::rec);
+        CHECK (t.v().pending == Action::none);
     }
 
-    {   // тап на петле ждёт сильной доли
+    {   // на петле реплика ждёт сильной доли
         Rig t;
-        t.e.tap();
-        t.run (bar + loop + spb);          // первый слой записан, идём по второй доле
-        CHECK (t.e.view().layers[0] == LayerState::loop);
-        t.e.tap();
+        t.e.start();
+        t.run (bar + loop + spb);
+        t.e.arm (Action::record, 1);
         t.run (spb);
-        CHECK (t.e.view().armed);
-        CHECK (t.e.view().layers[1] == LayerState::empty);
-        t.run (3 * spb);                     // дошли до следующего такта
-        CHECK (t.e.view().layers[1] == LayerState::rec);
+        CHECK (t.v().layers[1] == LayerState::empty);
+        t.run (3 * spb);
+        CHECK (t.v().layers[1] == LayerState::rec);
     }
 
-    {   // назад: отменить запись, снять слой, остановиться
+    {   // назад: отменить запись, снять реплику, снять слой, стоп
         Rig t;
-        t.e.tap();
+        t.e.start();
         t.run (bar + loop + 5);
-        t.e.tap();
+        t.e.arm (Action::record, 1);
         t.run (bar);
-        CHECK (t.e.view().layers[1] == LayerState::rec);
+        CHECK (t.v().layers[1] == LayerState::rec);
         t.e.back(); t.run (1);
-        CHECK (t.e.view().layers[1] == LayerState::empty);
+        CHECK (t.v().layers[1] == LayerState::empty);
+        t.e.arm (Action::record, 1); t.run (1);
         t.e.back(); t.run (1);
-        CHECK (t.e.view().layers[0] == LayerState::empty);
-        CHECK (t.e.view().running);
+        CHECK (t.v().pending == Action::none);
         t.e.back(); t.run (1);
-        CHECK (! t.e.view().running);
+        CHECK (t.v().layers[0] == LayerState::empty);
+        CHECK (t.v().running);
+        t.e.back(); t.run (1);
+        CHECK (! t.v().running);
     }
 
-    {   // все слои заняты: тап даёт брейк на такт — петля молчит
-        Rig t;
-        t.e.tap();
+    {   // брейк: на сильную долю, петля молчит ровно такт
+        Rig t (1);
+        t.e.start();
         t.run (bar);
-        for (int i = 0; i < Engine::kLayers; ++i)
-        {
-            t.run (loop - 2, 0.25f);
-            t.e.tap();
-            t.run (2, 0.25f);
-        }
-        t.run (loop, 0.0f);
-        auto v = t.e.view();
-        for (auto s : v.layers) CHECK (s == LayerState::loop);
-        CHECK (Engine::nextCue (v) == Engine::NextCue::breakBar);
-        t.e.tap();
-        t.run (bar / 2, 0.0f);             // позиция была на сильной доле: брейк уже идёт
-        CHECK (t.e.view().breakOn);
+        t.run (loop, 0.25f);
+        t.run (spb, 0.0f);
+        t.e.arm (Action::breakBar);
+        t.run (3 * spb + bar / 2, 0.0f);
+        CHECK (t.v().breakOn);
         CHECK (std::abs (t.l.back()) < 1e-6f);
         t.run (bar, 0.0f);
-        CHECK (! t.e.view().breakOn);
-        CHECK (std::abs (t.l.back() - 1.0f) < 1e-4f);
+        CHECK (! t.v().breakOn);
+        CHECK (std::abs (t.l.back() - 0.25f) < 1e-6f);
+    }
+
+    {   // финал: ждёт конца квадрата, две доли затухания, стоп, слои очищены
+        Rig t (1);
+        t.e.start();
+        t.run (bar);
+        t.run (loop, 0.25f);
+        t.run (spb, 0.0f);
+        t.e.arm (Action::finale);
+        t.run (bar, 0.0f);
+        CHECK (t.v().running && ! t.v().finaleOn);   // ещё не конец квадрата
+        t.run (loop - bar - spb + 10, 0.0f);
+        CHECK (t.v().finaleOn);
+        CHECK (t.l.back() < 0.25f && t.l.back() > 0.0f);
+        t.run (2 * spb, 0.0f);
+        CHECK (! t.v().running);
+        CHECK (t.v().executed == Action::finale);
+        CHECK (t.v().layers[0] == LayerState::empty);
+    }
+
+    {   // сценарий песни
+        Engine::View v;
+        v.songLayers = 2;
+        CHECK (nextStep (v, false, false).step == Step::start);
+        CHECK (nextStep (v, false, true).step == Step::nextSong);
+        v.running = true;
+        v.layers[0] = LayerState::rec;
+        auto s = nextStep (v, false, false);
+        CHECK (s.step == Step::record && s.layer == 1 && s.afterClose);
+        v.layers[0] = LayerState::loop; v.layers[1] = LayerState::loop;
+        CHECK (nextStep (v, false, false).step == Step::breakBar);
+        CHECK (nextStep (v, true, false).step == Step::finale);
+        v.layers[1] = LayerState::empty;   // сняли слой после брейка — снова запись
+        CHECK (nextStep (v, false, false).step == Step::record);
+    }
+
+    {   // бас: после записи обработка, со следующего круга слой звучит на две октавы ниже
+        const double sr = 48000.0;
+        Engine e { false };
+        e.setMonitor (false); e.setMetronome (false); e.setCueSounds (false);
+        e.prepare (sr);
+        SongConfig c; c.bpm = 240.0; c.bars = 1; c.beatsPerBar = 4; c.layers = 1;
+        c.fx[0].kind = fx::Kind::bass; c.fx[0].octave = -2;
+        e.configure (c);
+        std::vector<float> in (64), l (64), r (64), captured;
+        long t = 0;
+        auto run = [&] (long n, bool sine, bool capture)
+        {
+            while (n > 0)
+            {
+                const int b = (int) std::min<long> (64, n);
+                for (int i = 0; i < b; ++i, ++t) in[(size_t) i] = sine ? 0.5f * (float) std::sin (2 * M_PI * 440.0 * (double) t / sr) : 0.0f;
+                e.process (in.data(), l.data(), r.data(), b);
+                if (capture) captured.insert (captured.end(), l.begin(), l.begin() + b);
+                n -= b;
+            }
+        };
+        const long q = (long) sr;         // такт 4/4 на 240 bpm = 1 с
+        e.start();
+        run (q, false, false);            // отсчёт
+        run (q, true, false);             // запись: ля 440
+        CHECK (e.view().layers[0] == LayerState::loop);
+        CHECK (e.view().fxState[0] == 1);
+        e.pumpJobs();
+        run (q, false, false);            // первый круг ещё как сыграно, на следующем — обработанный
+        run (q, false, true);
+        CHECK (e.view().fxState[0] == 2);
+        const double f = fx::medianPitch (captured.data(), (int64_t) captured.size(), sr);
+        std::printf ("бас: %.1f Гц\n", f);
+        CHECK (std::abs (f - 110.0) < 4.0);
+    }
+
+    {   // помпа: аккорд звучит только в начале 2-й и 4-й доли
+        const double sr = 8000.0;
+        const int64_t s = 4000, n = s * 4;
+        std::vector<float> x ((size_t) n), y ((size_t) n);
+        for (int64_t i = 0; i < n; ++i) x[(size_t) i] = 0.5f * (float) std::sin (2 * M_PI * 700.0 * (double) i / sr);
+        fx::Params p; p.kind = fx::Kind::pompe;
+        fx::process (p, { sr, s, 4 }, x.data(), y.data(), n);
+        auto rms = [&] (int64_t a, int64_t b) { double acc = 0; for (int64_t i = a; i < b; ++i) acc += y[(size_t) i] * y[(size_t) i]; return std::sqrt (acc / (double) (b - a)); };
+        CHECK (rms (200, s - 200) < 0.01);
+        CHECK (rms (s + 100, s + 1400) > 0.3);
+        CHECK (rms (s + 2000, 2 * s - 100) < 0.01);
+        CHECK (rms (3 * s + 100, 3 * s + 1400) > 0.3);
+    }
+
+    {   // сигналы и джингл звучат
+        Chip chip;
+        chip.prepare (48000.0);
+        chip.trigger (Cue::jingle);
+        double e = 0;
+        for (int i = 0; i < 48000; ++i) { const float v = chip.next(); e += v * v; }
+        CHECK (e > 10.0);
+        CHECK (chip.musicPlaying());
+        CHECK (Chip::score (Cue::jingle).length > 5.0f);
     }
 
     std::printf (failures ? "%d проверок не прошли\n" : "Все проверки прошли\n", failures);

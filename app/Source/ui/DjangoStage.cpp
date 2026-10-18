@@ -52,6 +52,12 @@ void DjangoStage::burst (int colour, int n)
         notes.push_back ({ 22 + i * 5, absBeats + i * 0.25, colour });
 }
 
+juce::Point<int> DjangoStage::homeTopLeft (juce::Rectangle<int> area, int s)
+{
+    const int H = area.getHeight() / s;
+    return { area.getX() + (2 + 4) * s, area.getY() + (H - 6 - 23) * s };
+}
+
 void DjangoStage::update (const Engine::View& v, double now)
 {
     const double dt = lastNow > 0.0 ? juce::jlimit (0.0, 0.1, now - lastNow) : 0.0;
@@ -84,6 +90,15 @@ void DjangoStage::update (const Engine::View& v, double now)
     }
     if (v.breakOn && ! prev.breakOn)
         fire (React::brk, v.beatsPerBar);
+    if (v.executedSeq != lastExec)
+    {
+        lastExec = v.executedSeq;
+        if (v.executed == Action::finale)
+        {
+            fire (React::fin, 4.0);   // кланяется, пока петля гаснет, и ещё чуть-чуть
+            burst (2, 3);
+        }
+    }
 
     const bool playing = v.running && ! v.countIn;
     const int bar = playing ? (int) std::floor (v.beatPos / v.beatsPerBar) : -1;
@@ -92,7 +107,7 @@ void DjangoStage::update (const Engine::View& v, double now)
         const bool busy = react == React::rec || react == React::brk;
         if (! busy)
         {
-            jumpAt = absBeats; jumpLen = 1.0; jumpH = 6;
+            jumpAt = absBeats; jumpLen = 1.0; jumpH = 6;   // по высоте сцены ограничим при рисовании
         }
         bool recording = false;
         for (auto s : v.layers) recording = recording || s == LayerState::rec;
@@ -135,8 +150,13 @@ void DjangoStage::paint (juce::Graphics& g, juce::Rectangle<int> area, const tok
     {
         const int x0 = L + (int) std::lround ((double) i * span / bars);
         const int x1 = L + (int) std::lround ((double) (i + 1) * span / bars) - 1;
-        fill (p.well, x0, ground, x1 - x0, tileH);
+        fill (p.brick, x0, ground, x1 - x0, tileH);
         fill (anyLoop ? p.neon : p.frame, x0, ground, x1 - x0, 1);
+        // кладка: шов посередине и вертикальные швы вразбежку — цветом фона панели
+        const int mid = ground + tileH / 2;
+        fill (p.panel, x0, mid, x1 - x0, 1);
+        for (int jx = x0 + 3; jx < x1; jx += 6) fill (p.panel, jx, ground + 1, 1, mid - ground - 1);
+        for (int jx = x0 + 6; jx < x1; jx += 6) fill (p.panel, jx, mid + 1, 1, H - mid - 1);
         if (recLayer >= 0 && playing)
         {
             const int from = L + (int) std::lround (v.recFromBeat[(size_t) recLayer] / total * span);
@@ -158,11 +178,13 @@ void DjangoStage::paint (juce::Graphics& g, juce::Rectangle<int> area, const tok
     const double t = absBeats - reactAt;
     const double jf = (absBeats - jumpAt) / jumpLen;
     int air = 0;
+    const int headroom = juce::jmax (0, ground - 23 - 1);
     if (playing && react != React::brk && jf >= 0.0 && jf < 1.0 && ! reduce)
-        air = (int) std::lround (jumpH * 4.0 * jf * (1.0 - jf));
+        air = (int) std::lround (juce::jmin (jumpH, headroom) * 4.0 * jf * (1.0 - jf));
     const char* name = "idle0";
     bool flip = false;
-    if (react == React::brk) name = ((int) (t * 4) % 2) ? "strum1" : "strum0";
+    if (react == React::fin || (v.finaleOn && ! reduce)) name = "bow";
+    else if (react == React::brk) name = ((int) (t * 4) % 2) ? "strum1" : "strum0";
     else if (react == React::closed) name = ((int) (t * 6) % 2) ? "strum1" : "strum0";
     else if (react == React::undo) { flip = true; name = reduce ? "idle0" : runFrames[(int) (t * 6) % 3]; }
     else if (air > 0) name = "jump";
@@ -183,6 +205,8 @@ void DjangoStage::paint (juce::Graphics& g, juce::Rectangle<int> area, const tok
                 fill (p.ink, rx, ry, 1, 1);
         }
 
+    if (hidden)
+        return;
     px::sprite (g, b, ox + x * s, oy + y * s, s, p, flip);
 
     // дым: клубы живут в мире сцены и тянутся шлейфом

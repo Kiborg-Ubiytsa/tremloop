@@ -10,17 +10,21 @@ namespace tl
 /** Строка из UTF-8 литерала. JUCE не принимает кириллицу через String(const char*). */
 inline juce::String txt (const char* utf8) { return juce::String::fromUTF8 (utf8); }
 
+/** Заглавные и строчные для латиницы и кириллицы — системные зависят от локали и кириллицу не трогают. */
+juce::String upper (const juce::String& s);
+juce::String lower (const juce::String& s);
+
 /** Тема и шрифты брендбука. Цвета — только из Generated/Tokens.h. */
 class Theme
 {
 public:
     const tokens::Palette& palette() const noexcept { return day ? tokens::day : tokens::club; }
     bool isDay() const noexcept { return day; }
-    void toggle() noexcept { day = ! day; }
+    void setDay (bool d) noexcept { day = d; }
 
-    /** Press Start 2P: цифры, метки, кнопки. Только 8, 16, 32, 64. */
+    /** Press Start 2P: цифры, метки, кнопки. Только 16, 24, 32, 64; всегда капсом. */
     static juce::Font pixel (float size);
-    /** Pixelify Sans: всё, что читается фразами. */
+    /** IBM Plex Mono: всё, что читается фразами. 500, акценты 600. */
     static juce::Font text (float size, bool semibold = false);
 
 private:
@@ -43,8 +47,15 @@ namespace px
 
     juce::Colour djColour (char letter, const tokens::Palette& p);
 
-    /** Пиксельная надпись капсом. */
+    /** Пиксельная надпись, всегда капсом. */
     void label (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, float size, juce::Colour c,
                 juce::Justification j = juce::Justification::centredLeft);
+
+    /** Текст шрифтом IBM Plex Mono. */
+    void text (juce::Graphics& g, const juce::String& s, juce::Rectangle<int> r, float size, juce::Colour c,
+               juce::Justification j = juce::Justification::centredLeft, bool semibold = false, int maxLines = 1);
+
+    /** Кнопка-блок с уступом снизу. */
+    void button (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& s, bool on, const tokens::Palette& p);
 }
 } // namespace tl

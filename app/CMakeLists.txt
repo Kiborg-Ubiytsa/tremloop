@@ -9,8 +9,10 @@ juce_add_gui_app (Tremoloop
 target_sources (Tremoloop PRIVATE
     Source/Main.cpp
     Source/MainComponent.cpp
+    Source/song/Setlist.cpp
     Source/ui/Theme.cpp
     Source/ui/DjangoStage.cpp
+    Source/ui/IntroView.cpp
     Source/ui/StageView.cpp)
 
 target_include_directories (Tremoloop PRIVATE Source)
@@ -39,9 +41,10 @@ function (tl_fetch_font file url)
     set (TL_FONTS ${TL_FONTS} "${dst}" PARENT_SCOPE)
 endfunction()
 tl_fetch_font (PressStart2P.ttf "https://github.com/google/fonts/raw/main/ofl/pressstart2p/PressStart2P-Regular.ttf")
-tl_fetch_font (PixelifySans.ttf "https://github.com/google/fonts/raw/main/ofl/pixelifysans/PixelifySans%5Bwght%5D.ttf")
+tl_fetch_font (PlexMono.ttf "https://github.com/google/fonts/raw/main/ofl/ibmplexmono/IBMPlexMono-Medium.ttf")
+tl_fetch_font (PlexMonoBold.ttf "https://github.com/google/fonts/raw/main/ofl/ibmplexmono/IBMPlexMono-SemiBold.ttf")
 list (LENGTH TL_FONTS tl_font_count)
-if (tl_font_count EQUAL 2)
+if (tl_font_count EQUAL 3)
     juce_add_binary_data (TremoloopFonts SOURCES ${TL_FONTS})
     target_link_libraries (Tremoloop PRIVATE TremoloopFonts)
     target_compile_definitions (Tremoloop PRIVATE TL_HAS_FONTS=1)
@@ -51,6 +54,7 @@ target_link_libraries (Tremoloop
     PRIVATE
         tremoloop_engine
         juce::juce_audio_utils
+        juce::juce_data_structures
         juce::juce_gui_extra
     PUBLIC
         juce::juce_recommended_config_flags

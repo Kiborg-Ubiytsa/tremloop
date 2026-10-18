@@ -24,7 +24,7 @@ private:
             setUsingNativeTitleBar (true);
             setContentOwned (new tl::MainComponent(), true);
             setResizable (true, true);
-            setResizeLimits (1200, 800, 4000, 3000);
+            setResizeLimits (1100, 700, 4000, 3000);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

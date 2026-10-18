@@ -6,57 +6,80 @@ namespace tl
 {
 namespace
 {
-    const char* const layerName[] = { "Бас", "Помпа", "Слой 3", "Слой 4" };
-    const char* const layerAccusative[] = { "бас", "помпу", "слой 3", "слой 4" };
-    const sprites::Bitmap* const layerIcon[] = { &sprites::iconBass, &sprites::iconPompe, &sprites::iconSolo, &sprites::iconWave };
+    const sprites::Bitmap& iconFor (const fx::Params& p)
+    {
+        if (p.kind == fx::Kind::bass) return sprites::iconBass;
+        if (p.kind == fx::Kind::pompe) return sprites::iconPompe;
+        return sprites::iconSolo;
+    }
 
     int countLayers (const Engine::View& v, LayerState s)
     {
         int n = 0;
-        for (auto l : v.layers) n += l == s ? 1 : 0;
+        for (int i = 0; i < v.songLayers; ++i) n += v.layers[(size_t) i] == s ? 1 : 0;
         return n;
-    }
-
-    int recordingLayer (const Engine::View& v)
-    {
-        for (int i = 0; i < Engine::kLayers; ++i)
-            if (v.layers[(size_t) i] == LayerState::rec) return i;
-        return -1;
     }
 }
 
-void StageView::setFrame (const Engine::View& v, double h, double nowSeconds)
+const Song& StageView::song() const
 {
-    const double dt = now > 0.0 ? juce::jlimit (0.0, 0.1, nowSeconds - now) : 0.0;
-    now = nowSeconds;
-    beatClock += dt * v.bpm / 60.0;
-    view = v;
-    hold = h;
-    django.update (v, nowSeconds);
+    static const Song empty;
+    if (frame.setlist == nullptr || frame.setlist->size() == 0) return empty;
+    return (*frame.setlist)[frame.songIndex];
+}
+
+void StageView::setFrame (const Frame& f)
+{
+    const double dt = frame.now > 0.0 ? juce::jlimit (0.0, 0.1, f.now - frame.now) : 0.0;
+    beatClock += dt * f.v.bpm / 60.0;
+    frame = f;
+    django.update (f.v, f.now);
     repaint();
 }
 
 StageView::Layout StageView::layout() const
 {
     Layout l;
-    auto r = getLocalBounds().reduced (32);
+    const int H = getHeight(), W = getWidth();
+    l.compact = H < 900;
+    const int m = l.compact ? 24 : 32;
+    l.gap = l.compact ? 16 : 24;
+    auto r = getLocalBounds().reduced (m);
+
     l.header = r.removeFromTop (64);
-    r.removeFromTop (24);
-    l.key = r.removeFromBottom (128);
-    r.removeFromBottom (24);
-    l.help = r.removeFromRight (416);
-    r.removeFromRight (24);
-    l.now = r.removeFromTop (208);
-    r.removeFromTop (24);
+    r.removeFromTop (l.gap);
+    l.key = r.removeFromBottom (l.compact ? 104 : 128);
+    r.removeFromBottom (l.gap);
+    l.setlist = r.removeFromRight (W >= 1400 ? 416 : 352);
+    l.setlistTitle = l.setlist.withHeight (40);
+    r.removeFromRight (l.gap);
+
+    const int nowH = juce::jlimit (176, 240, (int) std::lround (r.getHeight() * 0.42));
+    l.now = r.removeFromTop (nowH);
+    r.removeFromTop (l.gap);
     l.layers = r;
 
+    auto in = l.now.reduced (24, 20);
+    l.counter = in.removeFromLeft (208);
+    in.removeFromLeft (24);
+    l.dj = in;
+
     auto h = l.header;
-    l.btnAudio = h.removeFromRight (112).withSizeKeepingCentre (112, 44);
-    h.removeFromRight (12);
-    l.btnTheme = h.removeFromRight (112).withSizeKeepingCentre (112, 44);
-    h.removeFromRight (12);
-    l.btnMetro = h.removeFromRight (192).withSizeKeepingCentre (192, 44);
+    auto take = [&h] (int w) { auto b = h.removeFromRight (w).withSizeKeepingCentre (w, 44); h.removeFromRight (8); return b; };
+    l.btnAudio = take (96);
+    l.btnTheme = take (96);
+    l.btnCues = take (144);
+    l.btnMetro = take (160);
+    h.removeFromRight (16);
+    l.meter = h.removeFromRight (W >= 1300 ? 200 : 140);
+    h.removeFromRight (16);
+    l.title = h;
     return l;
+}
+
+juce::Point<int> StageView::djangoHome() const
+{
+    return DjangoStage::homeTopLeft (layout().dj, 4);
 }
 
 void StageView::paint (juce::Graphics& g)
@@ -65,94 +88,82 @@ void StageView::paint (juce::Graphics& g)
     g.fillAll (p.bg);
     const auto l = layout();
     paintHeader (g, l, p);
-    paintNow (g, l.now, p);
+    paintNow (g, l, p);
     paintLayers (g, l.layers, p);
-    paintHelp (g, l.help, p);
+    paintSetlist (g, l.setlist, p);
     paintKey (g, l.key, p);
-}
-
-void StageView::paintButton (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text, bool on,
-                             const tokens::Palette& p)
-{
-    px::notched (g, r, 4, on ? p.brassLedge : p.wellLedge);
-    px::notched (g, r.withTrimmedBottom (4), 4, on ? p.brass : p.well);
-    px::label (g, text, r.withTrimmedBottom (4), 16.0f, on ? p.onBrass : p.ink, juce::Justification::centred);
 }
 
 void StageView::paintHeader (juce::Graphics& g, const Layout& l, const tokens::Palette& p)
 {
-    auto h = l.header;
-    px::bitmap (g, sprites::mark, h.getX(), h.getY() + 8, 3, p.brass);
-    h.removeFromLeft (48 + 24);
-
-    auto right = h.removeFromRight (h.getWidth() / 2);
-    px::label (g, txt ("Демо-квадрат"), h.removeFromTop (40), 32.0f, p.ink);
-    g.setColour (p.inkDim);
-    g.setFont (Theme::text (18.0f));
-    juce::String meta;
-    meta << juce::String (juce::roundToInt (view.bpm)) << " bpm" << txt (" · ") << view.bars << txt (" тактов · ")
-         << view.beatsPerBar << "/4" << (view.running ? juce::String() : txt (" · стоим"));
-    g.drawText (meta, h, juce::Justification::centredLeft, false);
+    auto t = l.title;
+    px::bitmap (g, sprites::mark, t.getX(), t.getY() + 8, 3, p.brass);
+    t.removeFromLeft (48 + 20);
+    const float titleSize = t.getWidth() >= 15 * 32 ? 32.0f : 24.0f;
+    px::label (g, song().title, t.removeFromTop (40), titleSize, p.ink);
+    px::text (g, song().meta() + (frame.v.running ? juce::String() : txt (" · стоим")), t, 16.0f, p.inkDim);
 
     // вход: 16 сегментов, шкала −48…0 дБ
-    right.removeFromRight (112 + 12 + 112 + 12 + 192 + 24);
-    auto meter = right.withSizeKeepingCentre (right.getWidth(), 24);
-    const float db = view.inputPeak > 0.0f ? 20.0f * std::log10 (view.inputPeak) : -100.0f;
+    auto meter = l.meter;
+    px::text (g, txt ("ВХОД"), meter.removeFromTop (22), 13.0f, p.inkDim, juce::Justification::bottomLeft, true);
+    meter.removeFromTop (6);
+    const float db = frame.v.inputPeak > 0.0f ? 20.0f * std::log10 (frame.v.inputPeak) : -100.0f;
     const int lit = juce::jlimit (0, 16, (int) std::lround ((db + 48.0f) / 48.0f * 16.0f));
-    auto segs = meter.removeFromRight (16 * 12);
+    const int seg = juce::jmax (4, (meter.getWidth() + 4) / 16 - 4);
     for (int i = 0; i < 16; ++i)
     {
         const float f = (float) (i + 1) / 16.0f;
-        auto c = p.well;
+        auto c = p.brick;
         if (i < lit) c = f > 0.9f ? p.velvet : f > 0.7f ? p.brass : p.neon;
         g.setColour (c);
-        g.fillRect (segs.getX() + i * 12, segs.getY(), 8, 24);
+        g.fillRect (meter.getX() + i * (seg + 4), meter.getY(), seg, 20);
     }
-    meter.removeFromRight (12);
-    px::label (g, txt ("Вход"), meter, 8.0f, p.inkDim, juce::Justification::centredRight);
 
-    paintButton (g, l.btnMetro, txt ("Метроном"), view.metronome, p);
-    paintButton (g, l.btnTheme, txt ("Тема"), false, p);
-    paintButton (g, l.btnAudio, txt ("Звук"), false, p);
+    px::button (g, l.btnMetro, txt ("Метроном"), frame.v.metronome, p);
+    px::button (g, l.btnCues, txt ("Сигналы"), frame.v.cueSounds, p);
+    px::button (g, l.btnTheme, txt ("Тема"), false, p);
+    px::button (g, l.btnAudio, txt ("Звук"), false, p);
 }
 
-void StageView::paintNow (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p)
+void StageView::paintNow (juce::Graphics& g, const Layout& l, const tokens::Palette& p)
 {
-    px::notched (g, r, 8, p.panel);
-    auto in = r.reduced (32, 24);
-    auto counter = in.removeFromLeft (224);
-    in.removeFromLeft (24);
+    const auto& v = frame.v;
+    px::notched (g, l.now, 8, p.panel);
+    auto counter = l.counter;
 
-    const int bpb = view.beatsPerBar;
-    const int beatInBar = (int) std::floor (view.beatPos) % bpb + 1;
-    const int bar = (int) std::floor (view.beatPos / bpb) + 1;
-    const bool playing = view.running && ! view.countIn;
+    const int bpb = juce::jmax (1, v.beatsPerBar);
+    const int beatInBar = (int) std::floor (v.beatPos) % bpb + 1;
+    const int bar = (int) std::floor (v.beatPos / bpb) + 1;
+    const bool playing = v.running && ! v.countIn;
 
     juce::String num;
-    if (view.countIn) num << txt ("0·") << beatInBar;
+    if (v.countIn) num << txt ("0·") << beatInBar;
     else if (playing) num << bar << txt ("·") << beatInBar;
     else num = txt ("1·1");
-    const auto numColour = ! view.running ? p.inkDim : (beatInBar == 1 && playing) ? p.brass : p.ink;
+    const auto numColour = ! v.running ? p.inkDim : (beatInBar == 1 && playing) ? p.brass : p.ink;
     px::label (g, num, counter.removeFromTop (64), 64.0f, numColour);
     counter.removeFromTop (16);
-    auto cells = counter.removeFromTop (32);
+
+    const int cell = juce::jmin (32, (counter.getWidth() - (bpb - 1) * 8) / bpb);
+    auto cells = counter.removeFromTop (cell);
     for (int i = 0; i < bpb; ++i)
     {
-        auto c = cells.removeFromLeft (32);
+        auto c = cells.removeFromLeft (cell);
         cells.removeFromLeft (8);
-        const bool nowCell = view.running && i == beatInBar - 1;
-        g.setColour (nowCell ? (view.countIn ? p.inkDim : p.brass) : p.well);
+        const bool nowCell = v.running && i == beatInBar - 1;
+        g.setColour (nowCell ? (v.countIn ? p.ink : p.brass) : p.brick);
         g.fillRect (c);
         if (i == 0 && ! nowCell)
         {
-            g.setColour (p.frame);
+            g.setColour (p.inkDim);
             g.drawRect (c, 4);
         }
     }
-    counter.removeFromTop (12);
-    px::label (g, view.countIn ? txt ("Отсчёт") : txt ("Такт · доля"), counter.removeFromTop (16), 8.0f, p.inkDim);
+    counter.removeFromTop (10);
+    px::text (g, v.countIn ? txt ("ОТСЧЁТ") : txt ("ТАКТ · ДОЛЯ"), counter.removeFromTop (20), 14.0f, p.inkDim,
+              juce::Justification::centredLeft, true);
 
-    django.paint (g, in, p, 4);
+    django.paint (g, l.dj, p, 4);
 }
 
 juce::Rectangle<int> StageView::panel (juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title,
@@ -160,53 +171,60 @@ juce::Rectangle<int> StageView::panel (juce::Graphics& g, juce::Rectangle<int> r
 {
     px::notched (g, r, 8, p.frame);
     auto in = r.reduced (4);
-    auto bar = in.removeFromTop (32);
+    auto bar = in.removeFromTop (36);
     in.removeFromTop (4);
     g.setColour (p.well);
     g.fillRect (bar);
-    px::label (g, title, bar.reduced (12, 0), 16.0f, p.inkDim);
-    px::label (g, aside, bar.reduced (12, 0), 8.0f, p.inkDim, juce::Justification::centredRight);
+    px::label (g, title, bar.reduced (12, 0), 16.0f, p.ink);
+    px::text (g, aside, bar.reduced (12, 0), 14.0f, p.inkDim, juce::Justification::centredRight, true);
     g.setColour (p.panel);
     g.fillRect (in);
-    return in.reduced (16);
+    return in.reduced (16, 12);
 }
 
 void StageView::paintLayers (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p)
 {
+    const auto& v = frame.v;
+    const auto& s = song();
+    const int rows = juce::jlimit (1, Engine::kLayers, juce::jmin (v.songLayers, s.layers.size()));
     juce::String aside;
-    aside << countLayers (view, LayerState::loop) << txt (" звучит · ") << countLayers (view, LayerState::rec) << txt (" пишется");
+    aside << countLayers (v, LayerState::loop) << txt (" звучит · ") << countLayers (v, LayerState::rec) << txt (" пишется");
     auto body = panel (g, r, txt ("Слои"), aside, p);
 
-    const int next = Engine::firstEmpty (view);
-    const double total = (double) view.bars * view.beatsPerBar;
+    const int gap = 8;
+    const int rowH = juce::jlimit (40, 72, (body.getHeight() - (rows - 1) * gap) / rows);
+    const double total = (double) v.bars * v.beatsPerBar;
     const bool blinkOn = ((int) (beatClock * 2.0) % 2) == 0;
 
-    for (int i = 0; i < Engine::kLayers; ++i)
+    for (int i = 0; i < rows; ++i)
     {
-        auto row = body.removeFromTop (64);
-        body.removeFromTop (12);
-        const auto st = view.layers[(size_t) i];
+        auto row = body.removeFromTop (rowH);
+        body.removeFromTop (gap);
+        const auto st = v.layers[(size_t) i];
+        const auto& sl = s.layers[i];
         px::notched (g, row, 4, p.well);
-        auto in = row.reduced (8, 8);
+        auto in = row.reduced (8, 6);
 
-        auto tile = in.removeFromLeft (48);
+        const int tileSide = juce::jmin (in.getHeight(), 56);
+        auto tile = in.removeFromLeft (tileSide).withSizeKeepingCentre (tileSide, tileSide);
         juce::Colour tileBg = p.panel, tileInk = p.ink;
         if (st == LayerState::loop) { tileBg = p.neon; tileInk = p.onNeon; }
         if (st == LayerState::rec) { tileBg = p.velvet; tileInk = p.onVelvet; }
         g.setColour (tileBg);
         g.fillRect (tile);
-        px::bitmap (g, *layerIcon[i], tile.getX() + 8, tile.getY() + 8, 4, tileInk);
+        const int iconScale = tileSide >= 44 ? 4 : 3;
+        px::bitmap (g, iconFor (sl.fx), tile.getCentreX() - 4 * iconScale, tile.getCentreY() - 4 * iconScale, iconScale, tileInk);
         in.removeFromLeft (16);
 
-        // плашка состояния
         juce::String badge = txt ("Пусто");
-        juce::Colour bBg = p.well, bInk = p.inkDim;
+        juce::Colour bBg = p.panel, bInk = p.inkDim;
         bool frameIt = false;
+        const bool armedHere = v.pending == Action::record && v.pendingLayer == i;
         if (st == LayerState::rec) { badge = txt ("Запись"); bBg = p.velvet; bInk = p.onVelvet; }
-        else if (st == LayerState::loop && view.breakOn) { badge = txt ("Брейк"); bBg = p.panel; bInk = p.brass; }
+        else if (st == LayerState::loop && v.breakOn) { badge = txt ("Брейк"); bBg = p.panel; bInk = p.brass; }
         else if (st == LayerState::loop) { badge = txt ("Петля"); bBg = p.neon; bInk = p.onNeon; }
-        else if (i == next && view.armed && view.running) { badge = txt ("Ждёт долю"); bBg = p.panel; bInk = p.brass; frameIt = true; }
-        auto b = in.removeFromRight (192).withSizeKeepingCentre (192, 32);
+        else if (armedHere) { badge = txt ("Ждёт долю"); bBg = p.panel; bInk = p.brass; frameIt = true; }
+        auto b = in.removeFromRight (176).withSizeKeepingCentre (176, 32);
         px::notched (g, b, 4, bBg);
         if (frameIt && blinkOn)
         {
@@ -219,87 +237,107 @@ void StageView::paintLayers (juce::Graphics& g, juce::Rectangle<int> r, const to
         juce::String note;
         if (st == LayerState::rec)
         {
-            const double done = std::fmod (view.beatPos - view.recFromBeat[(size_t) i] + total, total);
-            note << txt ("пишется: такт ") << (int) (done / view.beatsPerBar) + 1 << txt (" из ") << view.bars;
+            const double done = std::fmod (v.beatPos - v.recFromBeat[(size_t) i] + total, total);
+            note << txt ("пишется: такт ") << (int) (done / v.beatsPerBar) + 1 << txt (" из ") << v.bars;
         }
-        else if (st == LayerState::loop) note = txt ("звучит каждый квадрат");
-        else if (i == next) note = txt ("запишется по пробелу");
-        else note = txt ("свободен");
+        else if (st == LayerState::loop && v.fxState[(size_t) i] == 1) note = describe (sl.fx) + txt (" · обрабатывается");
+        else if (st == LayerState::loop) note = describe (sl.fx);
+        else note = describe (sl.fx);
 
-        px::label (g, txt (layerName[i]), in.removeFromTop (24), 16.0f, st == LayerState::empty ? p.inkDim : p.ink);
-        g.setColour (p.inkDim);
-        g.setFont (Theme::text (14.0f));
-        g.drawText (note, in, juce::Justification::centredLeft, true);
+        const bool twoLines = in.getHeight() >= 44;
+        if (twoLines)
+        {
+            px::label (g, sl.name, in.removeFromTop (in.getHeight() / 2), 16.0f, st == LayerState::empty ? p.inkDim : p.ink,
+                       juce::Justification::bottomLeft);
+            px::text (g, note, in.withTrimmedTop (4), 14.0f, p.inkDim, juce::Justification::topLeft);
+        }
+        else
+        {
+            auto nameArea = in.removeFromLeft (juce::jmin (in.getWidth() / 2, 200));
+            px::label (g, sl.name, nameArea, 16.0f, st == LayerState::empty ? p.inkDim : p.ink);
+            px::text (g, note, in, 14.0f, p.inkDim);
+        }
     }
 }
 
-void StageView::paintHelp (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p)
+void StageView::paintSetlist (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p)
 {
-    auto body = panel (g, r, txt ("Управление"), {}, p);
-    struct Row { const char* key; const char* what; };
-    const Row rows[] = {
-        { "Пробел", "тап — следующая реплика, встанет на сильную долю" },
-        { "Держать", "0,8 с — назад: отменить запись, снять слой, стоп" },
-        { "↑ ↓", "темп ±5, пока стоим" },
-        { "← →", "тактов в квадрате, пока стоим" },
-        { "M", "метроном" },
-        { "T", "тема: клуб или репетиция" },
-        { "⌘ ,", "настройки звука" },
-    };
-    for (const auto& row : rows)
+    if (frame.setlist == nullptr)
+        return;
+    const auto& list = *frame.setlist;
+    juce::String aside;
+    aside << frame.songIndex + 1 << txt (" из ") << list.size();
+    auto body = panel (g, r, txt ("Сет-лист"), aside, p);
+
+    auto hints = body.removeFromBottom (76);
+    body.removeFromBottom (8);
+    px::text (g, txt ("← → песня · ↑ ↓ темп · [ ] такты\nM метроном · S сигналы · T тема\nP править сет-лист · ⌘, звук"),
+              hints, 13.0f, p.inkDim, juce::Justification::bottomLeft, false, 3);
+
+    const int rowH = 56, gap = 8;
+    const int fit = juce::jmax (1, (body.getHeight() + gap) / (rowH + gap));
+    const int first = juce::jlimit (0, juce::jmax (0, list.size() - fit), frame.songIndex - fit / 2);
+    for (int i = first; i < juce::jmin (list.size(), first + fit); ++i)
     {
-        auto line = body.removeFromTop (52);
-        auto key = line.removeFromLeft (112);
-        g.setColour (p.brass);
-        g.setFont (Theme::text (18.0f, true));
-        g.drawText (txt (row.key), key, juce::Justification::topLeft, false);
-        g.setColour (p.inkDim);
-        g.setFont (Theme::text (16.0f));
-        g.drawFittedText (txt (row.what), line, juce::Justification::topLeft, 2);
+        auto row = body.removeFromTop (rowH);
+        body.removeFromTop (gap);
+        const auto& s = list[i];
+        const bool current = i == frame.songIndex;
+        const bool next = i == (frame.songIndex + 1) % juce::jmax (1, list.size()) && list.size() > 1;
+        px::notched (g, row, 4, current ? p.panel : p.well);
+        if (current)
+        {
+            g.setColour (p.neon);
+            g.drawRect (row, 4);
+        }
+        auto in = row.reduced (8, 6);
+        auto n = in.removeFromLeft (40).withSizeKeepingCentre (40, 40);
+        g.setColour (current ? p.neon : next ? p.brass : p.panel);
+        g.fillRect (n);
+        px::label (g, juce::String (i + 1), n, 16.0f, current ? p.onNeon : next ? p.onBrass : p.inkDim, juce::Justification::centred);
+        in.removeFromLeft (12);
+        auto tag = in.removeFromRight (80);
+        px::text (g, current ? txt ("ИГРАЕМ") : next ? txt ("СЛЕДОМ") : juce::String(), tag, 13.0f,
+                  current ? p.neon : p.brass, juce::Justification::centredRight, true);
+        px::text (g, s.title, in.removeFromTop (in.getHeight() / 2 + 2), 16.0f, p.ink, juce::Justification::bottomLeft, true);
+        px::text (g, s.key + txt (" · ") + juce::String (juce::roundToInt (s.bpm)) + txt (" bpm · ") + juce::String (s.bars)
+                     + txt (" т."), in, 13.0f, p.inkDim, juce::Justification::topLeft);
     }
 }
 
 void StageView::paintKey (juce::Graphics& g, juce::Rectangle<int> r, const tokens::Palette& p)
 {
-    const bool armed = view.armed && view.running;
+    const auto& v = frame.v;
+    const bool armed = v.pending != Action::none && v.running;
     const bool frameOn = ! armed || ((int) (beatClock * 2.0) % 2) == 0;
     px::notched (g, r, 8, p.wellLedge);
     auto face = r.withTrimmedBottom (4);
     px::notched (g, face, 8, p.panel);
     px::notchedFrame (g, face, frameOn ? p.brass : p.frame);
 
-    auto in = face.reduced (28, 20);
+    auto in = face.reduced (28, 16);
     auto key = in.removeFromLeft (96);
-    px::bitmap (g, sprites::iconSpace, key.getCentreX() - 24, key.getY() + 4, 6, p.brass);
-    px::label (g, txt ("Пробел"), key.withTrimmedTop (64), 8.0f, p.brass, juce::Justification::centredTop);
+    const int iconScale = in.getHeight() >= 80 ? 6 : 5;
+    px::bitmap (g, sprites::iconSpace, key.getCentreX() - 4 * iconScale, key.getY(), iconScale, p.brass);
+    px::text (g, txt ("ПРОБЕЛ"), key.withTrimmedTop (8 * iconScale), 14.0f, p.brass, juce::Justification::centredTop, true);
     in.removeFromLeft (24);
 
-    auto holdArea = in.removeFromRight (160);
-    px::label (g, hold > 0.0 ? txt ("Держишь — назад") : txt ("Держи — назад"), holdArea.removeFromTop (40), 8.0f, p.inkDim,
-               juce::Justification::bottomRight);
+    auto holdArea = in.removeFromRight (176);
+    px::text (g, frame.hold > 0.0 ? txt ("ДЕРЖИШЬ — НАЗАД") : txt ("ДЕРЖИ — НАЗАД"),
+              holdArea.removeFromTop (holdArea.getHeight() / 2), 13.0f, p.inkDim, juce::Justification::bottomRight, true);
     holdArea.removeFromTop (8);
-    const int on = (int) std::lround (hold * 8.0);
+    const int on = (int) std::lround (frame.hold * 8.0);
     for (int i = 0; i < 8; ++i)
     {
-        g.setColour (i < on ? p.brass : p.well);
-        g.fillRect (holdArea.getRight() - (8 - i) * 16 + 4, holdArea.getY(), 12, 16);
+        g.setColour (i < on ? p.brass : p.brick);
+        g.fillRect (holdArea.getRight() - (8 - i) * 20 + 4, holdArea.getY(), 16, 16);
     }
+    in.removeFromRight (16);
 
-    // реплика: что сделает следующий тап
-    juce::String cue;
-    const int next = Engine::firstEmpty (view);
-    const int rec = recordingLayer (view);
-    if (! view.running) cue = txt ("Старт: такт отсчёта и запись баса");
-    else if (view.countIn) cue = txt ("Отсчёт — дальше сразу запись баса");
-    else if (rec >= 0 && next >= 0) cue = txt ("Следом ") + txt (layerAccusative[next]) + txt (" — сразу после этого круга");
-    else if (rec >= 0) cue = txt ("Брейк на такт после этого круга");
-    else if (next >= 0) cue = txt ("Записать ") + txt (layerAccusative[next]);
-    else cue = txt ("Брейк на такт");
-
-    px::label (g, armed ? txt ("Ждёт долю") : txt ("По пробелу"), in.removeFromTop (24), 8.0f, armed ? p.brass : p.inkDim);
-    g.setColour (p.ink);
-    g.setFont (Theme::text (32.0f, true));
-    g.drawFittedText (cue, in, juce::Justification::centredLeft, 2);
+    const bool hinting = frame.hint.isNotEmpty();
+    px::text (g, hinting ? frame.hint : armed ? txt ("ЖДЁТ ДОЛЮ") : txt ("ПО ПРОБЕЛУ"), in.removeFromTop (22), 14.0f,
+              hinting || armed ? p.brass : p.inkDim, juce::Justification::centredLeft, true);
+    px::text (g, frame.cue, in, in.getHeight() >= 56 ? 28.0f : 24.0f, p.ink, juce::Justification::centredLeft, true, 2);
 }
 
 void StageView::mouseUp (const juce::MouseEvent& e)
@@ -309,5 +347,7 @@ void StageView::mouseUp (const juce::MouseEvent& e)
     if (l.btnAudio.contains (pt) && onAudioSettings) onAudioSettings();
     else if (l.btnTheme.contains (pt) && onToggleTheme) onToggleTheme();
     else if (l.btnMetro.contains (pt) && onToggleMetronome) onToggleMetronome();
+    else if (l.btnCues.contains (pt) && onToggleCues) onToggleCues();
+    else if (l.setlistTitle.contains (pt) && onOpenSetlist) onOpenSetlist();
 }
 } // namespace tl
