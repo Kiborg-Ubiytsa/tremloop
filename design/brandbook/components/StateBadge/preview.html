@@ -1,0 +1,18 @@
+<!-- @dsCard group="Состояние" height=128 subtitle="Каждое состояние — словом, цветом и иконкой" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>StateBadge — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+</head>
+<body>
+<div id="root" class="tl-col"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'tl-row', style: { padding: 0 } },
+    ['empty', 'ready', 'armed', 'rec', 'loop', 'break', 'muted'].map(function (s) { return h(T.StateBadge, { key: s, state: s, bpm: 200 }); })));
+</script>
+</body>
+</html>

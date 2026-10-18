@@ -1,0 +1,114 @@
+<!-- @dsCard group="Персонаж" height=640 subtitle="Жми пробел: тап — реплика на долю, держи 0,8 с — назад" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>DjangoStage — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+<style>
+  .demo { display: flex; flex-direction: column; gap: 16px; padding: 16px; outline: none; }
+  .demo__now { display: flex; gap: 32px; align-items: flex-end; background: var(--panel); padding: 16px 24px; }
+  .demo__now .tl-dj { flex: 1; min-width: 0; }
+  .demo__row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .demo__hint { font-size: 14px; line-height: 20px; color: var(--ink-dim); }
+  .demo__key { cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  var useState = React.useState, useRef = React.useRef, useEffect = React.useEffect;
+  // Сценарий песни: что делает каждое нажатие и на какую границу оно встаёт
+  var STEPS = [
+    { label: 'Старт', icon: 'play', cue: 'Старт — сразу пишем бас', q: 'now', mode: 'rec', ev: 'rec', snd: 'rec' },
+    { label: 'Бас', icon: 'bass', cue: 'Помпа — бас уйдёт в петлю', q: 'kvadrat', mode: 'rec', ev: 'closed', snd: 'closed' },
+    { label: 'Помпа', icon: 'pompe', cue: 'Соло — помпа уйдёт в петлю', q: 'kvadrat', mode: 'loop', ev: 'closed', snd: 'closed' },
+    { label: 'Соло', icon: 'solo', cue: 'Брейк на такт', q: 'bar', mode: 'loop', ev: 'break', snd: 'break' },
+    { label: 'Брейк', icon: 'break', cue: 'Финал в конце квадрата', q: 'kvadrat', mode: 'fin', ev: 'fin', snd: 'fin' },
+    { label: 'Финал', icon: 'stop', cue: 'Ещё раз — с начала', q: 'now', mode: 'idle', ev: 'next', snd: 'armed' }
+  ];
+  var BPM = 180, BARS = 4, HOLD_MS = 800;
+
+  function Demo() {
+    var _s = useState(0), step = _s[0], setStep = _s[1];
+    var _m = useState('idle'), mode = _m[0], setMode = _m[1];
+    var _e = useState(null), ev = _e[0], setEv = _e[1];
+    var _a = useState(false), armed = _a[0], setArmed = _a[1];
+    var _b = useState({ bar: 1, beat: 1 }), pos = _b[0], setPos = _b[1];
+    var _h = useState(0), hold = _h[0], setHold = _h[1];
+    var _p = useState(false), pressed = _p[0], setPressed = _p[1];
+    var st = useRef({}); st.current = { step: step, armed: armed, mode: mode };
+    var holdT = useRef(null), evN = useRef(0);
+
+    function send(type, snd) { evN.current += 1; setEv({ type: type, id: evN.current }); if (snd) T.playCue(snd); }
+    function fire() {
+      var s = STEPS[st.current.step];
+      setArmed(false);
+      setMode(s.mode);
+      send(s.ev, s.snd);
+      setStep((st.current.step + 1) % STEPS.length);
+    }
+    function tap() {
+      if (st.current.armed) return;
+      var s = STEPS[st.current.step];
+      if (s.q === 'now' || st.current.mode === 'idle' || st.current.mode === 'fin') { fire(); return; }
+      setArmed(true); T.playCue('armed');
+    }
+    function back() {
+      if (st.current.step === 0 || st.current.mode === 'idle') { send('error', 'error'); return; }
+      setArmed(false);
+      var prev = (st.current.step - 1 + STEPS.length) % STEPS.length;
+      setStep(prev);
+      if (prev === 0) setMode('idle'); else setMode(STEPS[prev - 1].mode);
+      send('undo', 'undo');
+    }
+    function onBeat(b) {
+      setPos({ bar: b.bar, beat: b.beatInBar });
+      if (!st.current.armed) return;
+      var q = STEPS[st.current.step].q;
+      if ((q === 'bar' && b.downbeat) || (q === 'kvadrat' && b.top)) fire();
+    }
+    function down() {
+      if (holdT.current) return;
+      setPressed(true);
+      var t0 = performance.now();
+      holdT.current = setInterval(function () {
+        var f = Math.min(1, (performance.now() - t0) / HOLD_MS);
+        setHold(f);
+        if (f >= 1) { clearInterval(holdT.current); holdT.current = 'done'; back(); }
+      }, 50);
+      holdT.current.t0 = t0;
+    }
+    function up() {
+      var was = holdT.current;
+      if (!was) return;
+      if (was !== 'done') { clearInterval(was); tap(); }
+      holdT.current = null; setHold(0); setPressed(false);
+    }
+    useEffect(function () {
+      function kd(e) { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) down(); } }
+      function ku(e) { if (e.code === 'Space') { e.preventDefault(); up(); } }
+      window.addEventListener('keydown', kd); window.addEventListener('keyup', ku);
+      return function () { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); };
+    }, []);
+
+    var s = STEPS[step];
+    var running = mode === 'loop' || mode === 'rec';
+    return h('div', { className: 'demo', tabIndex: 0 },
+      h('section', { className: 'demo__now tl-notch-2' },
+        h(T.BeatCounter, { bar: running ? pos.bar : 1, beat: running ? pos.beat : 1, flash: running && pos.beat === 1 }),
+        h(T.DjangoStage, { bpm: BPM, bars: BARS, beats: 4, mode: mode, armed: armed, event: ev, onBeat: onBeat, height: 176, jump: 8 })),
+      h(T.CueRail, { cues: STEPS, current: step }),
+      h('div', { className: 'demo__key', onPointerDown: function (e) { e.preventDefault(); down(); }, onPointerUp: up, onPointerLeave: function () { if (holdT.current && holdT.current !== 'done') up(); } },
+        h(T.SpaceKey, { cue: s.cue, armed: armed || undefined, hold: hold, pressed: pressed, bpm: BPM,
+          label: mode === 'idle' ? 'По пробелу' : undefined, holdLabel: hold > 0 ? 'Держишь — назад' : 'Держи — назад' })),
+      h('div', { className: 'demo__row' },
+        h(T.Button, { onClick: function () { send('error', 'error'); } }, 'Показать ошибку'),
+        h('span', { className: 'demo__hint' }, 'Кликни по карточке и жми пробел или нажимай на клавишу мышью. Квадрат здесь на 4 такта, 180 bpm.')));
+  }
+  ReactDOM.createRoot(document.getElementById('root')).render(h(Demo));
+</script>
+</body>
+</html>

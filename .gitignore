@@ -1,0 +1,12 @@
+# сборка
+build/
+cmake-build-*/
+out/
+
+# macOS и редакторы
+.DS_Store
+*.xcuserstate
+xcuserdata/
+.idea/
+.vscode/
+__pycache__/

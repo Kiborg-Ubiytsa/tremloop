@@ -1,0 +1,23 @@
+<!-- @dsCard group="Персонаж" height=232 subtitle="Пиксельный Джанго, 16×24, 11 поз" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>DjangoSprite — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+</head>
+<body>
+<div id="root" class="tl-col"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  var names = { idle0: 'стоит', idle1: 'стучит ногой', run0: 'бег 1', run1: 'бег 2', run2: 'бег 3', jump: 'прыжок', strum0: 'играет ↑', strum1: 'играет ↓', look: 'ждёт долю', bow: 'поклон', bonk: 'ушибся' };
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16 } },
+    T.djangoPoses.map(function (p) {
+      return h('figure', { key: p, style: { margin: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 } },
+        h('div', { style: { background: 'var(--well)', padding: 4 } }, h(T.DjangoSprite, { pose: p, scale: 4 })),
+        h('figcaption', { className: 'tl-px tl-px-8 tl-dim' }, names[p] || p));
+    })));
+</script>
+</body>
+</html>

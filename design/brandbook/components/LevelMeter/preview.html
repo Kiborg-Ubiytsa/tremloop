@@ -1,0 +1,20 @@
+<!-- @dsCard group="Состояние" height=160 subtitle="Уровень входа домры" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>LevelMeter — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+</head>
+<body>
+<div id="root" class="tl-col"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(T.LevelMeter, { level: 0.5, peak: 0.62 }),
+    h(T.LevelMeter, { level: 0.8, peak: 0.85 }),
+    h(T.LevelMeter, { level: 1, peak: 1, label: 'Клип' })));
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<!-- @dsCard group="Действия" height=200 subtitle="Блок с уступом; нажатый опускается на пиксель" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Button — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+</head>
+<body>
+<div id="root" class="tl-col"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h('div', { className: 'tl-row', style: { padding: 0 } },
+      h(T.Button, { variant: 'brass', icon: 'play' }, 'Начать сет'),
+      h(T.Button, { icon: 'next' }, 'След. песня'),
+      h(T.Button, { variant: 'velvet', icon: 'rec' }, 'Запись'),
+      h(T.Button, { disabled: true }, 'Нет входа')),
+    h('div', { className: 'tl-row', style: { padding: 0 } },
+      h(T.Button, { variant: 'brass', size: 'lg', icon: 'play' }, 'Играть'),
+      h(T.Button, { variant: 'brass', size: 'lg', icon: 'play', pressed: true }, 'Нажата'))));
+</script>
+</body>
+</html>

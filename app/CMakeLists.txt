@@ -1,0 +1,58 @@
+juce_add_gui_app (Tremoloop
+    PRODUCT_NAME "TREMOLOOP"
+    COMPANY_NAME "Tremoloop"
+    BUNDLE_ID "com.tremoloop.app"
+    VERSION ${PROJECT_VERSION}
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "TREMOLOOP слушает домру через аудиоинтерфейс, чтобы записывать петли.")
+
+target_sources (Tremoloop PRIVATE
+    Source/Main.cpp
+    Source/MainComponent.cpp
+    Source/ui/Theme.cpp
+    Source/ui/DjangoStage.cpp
+    Source/ui/StageView.cpp)
+
+target_include_directories (Tremoloop PRIVATE Source)
+
+target_compile_definitions (Tremoloop PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:Tremoloop,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:Tremoloop,JUCE_VERSION>")
+
+# Шрифты брендбука (Google Fonts, лицензия OFL) скачиваются при настройке сборки.
+# Нет сети — приложение соберётся с системным моноширинным шрифтом.
+set (TL_FONT_DIR "${CMAKE_BINARY_DIR}/fonts")
+set (TL_FONTS "")
+function (tl_fetch_font file url)
+    set (dst "${TL_FONT_DIR}/${file}")
+    if (NOT EXISTS "${dst}")
+        file (DOWNLOAD "${url}" "${dst}" STATUS st TLS_VERIFY ON)
+        list (GET st 0 code)
+        if (NOT code EQUAL 0)
+            file (REMOVE "${dst}")
+            message (WARNING "Шрифт ${file} не скачался (${st}), будет системный")
+            return()
+        endif()
+    endif()
+    set (TL_FONTS ${TL_FONTS} "${dst}" PARENT_SCOPE)
+endfunction()
+tl_fetch_font (PressStart2P.ttf "https://github.com/google/fonts/raw/main/ofl/pressstart2p/PressStart2P-Regular.ttf")
+tl_fetch_font (PixelifySans.ttf "https://github.com/google/fonts/raw/main/ofl/pixelifysans/PixelifySans%5Bwght%5D.ttf")
+list (LENGTH TL_FONTS tl_font_count)
+if (tl_font_count EQUAL 2)
+    juce_add_binary_data (TremoloopFonts SOURCES ${TL_FONTS})
+    target_link_libraries (Tremoloop PRIVATE TremoloopFonts)
+    target_compile_definitions (Tremoloop PRIVATE TL_HAS_FONTS=1)
+endif()
+
+target_link_libraries (Tremoloop
+    PRIVATE
+        tremoloop_engine
+        juce::juce_audio_utils
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)

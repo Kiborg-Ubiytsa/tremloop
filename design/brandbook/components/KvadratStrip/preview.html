@@ -1,0 +1,21 @@
+<!-- @dsCard group="Сцена" height=300 subtitle="Где мы внутри квадрата" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>KvadratStrip — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+</head>
+<body>
+<div id="root" class="tl-col"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(T.KvadratStrip, { bars: 8, pos: 2.6, section: 'A', state: 'loop' }),
+    h(T.KvadratStrip, { bars: 8, pos: 5.3, section: 'B', state: 'rec', label: 'Пишем помпу' }),
+    h(T.KvadratStrip, { bars: 4, pos: 0, section: 'A', state: 'armed', label: 'Квадрат · 4 такта, ждёт' }),
+    h(T.KvadratStrip, { bars: 8, state: 'empty' })));
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+<!-- @dsCard group="Сцена" height=200 subtitle="Такт и доля, читается с полутора метров" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>BeatCounter — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+</head>
+<body>
+<div id="root" class="tl-col"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div', { className: 'tl-row', style: { gap: 64, padding: 0, alignItems: 'flex-start' } },
+    h(T.BeatCounter, { bar: 1, beat: 1 }),
+    h(T.BeatCounter, { bar: 3, beat: 2 }),
+    h(T.BeatCounter, { bar: 7, beat: 3, beats: 3, label: 'Вальс · 3/4' })));
+</script>
+</body>
+</html>

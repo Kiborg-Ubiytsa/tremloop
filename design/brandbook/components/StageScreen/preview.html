@@ -1,0 +1,64 @@
+<!-- @dsCard group="Сцена" height=956 width=1470 page subtitle="Экран сцены, MacBook Air 13″ — 1470×956" -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Экран сцены — превью</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+<style>
+  html, body { margin: 0; background: var(--bg); }
+  .stage {
+    width: 1470px; height: 956px; box-sizing: border-box; padding: 32px;
+    display: grid; gap: 24px;
+    grid-template-columns: minmax(0, 1fr) 416px;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "head head" "now list" "layers list" "cues cues" "key key";
+  }
+  .head { grid-area: head; display: flex; align-items: center; gap: 24px; }
+  .head__title { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+  .head__name { font-family: var(--font-pixel); font-size: 32px; line-height: 40px; text-transform: uppercase; -webkit-font-smoothing: none; color: var(--ink); }
+  .head__meta { font-size: 18px; line-height: 24px; color: var(--ink-dim); }
+  .now { grid-area: now; display: flex; gap: 48px; align-items: flex-end; background: var(--panel); padding: 24px 32px; }
+  .now .tl-dj { flex: 1; min-width: 0; }
+  .layers { grid-area: layers; }
+  .list { grid-area: list; }
+  .cues { grid-area: cues; }
+  .key { grid-area: key; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+  var T = window.Tremoloop, h = React.createElement;
+  var w = [0.3, 0.9, 0.4, 0.2, 0.8, 0.5, 0.3, 0.2, 0.35, 0.95, 0.4, 0.25, 0.85, 0.5, 0.3, 0.2];
+  var cues = [
+    { label: 'Отсчёт', icon: 'play' }, { label: 'Бас', icon: 'bass' }, { label: 'Помпа', icon: 'pompe' },
+    { label: 'Соло', icon: 'solo' }, { label: 'Брейк', icon: 'break' }, { label: 'Тема', icon: 'loop' }, { label: 'Финал', icon: 'stop' }];
+  ReactDOM.createRoot(document.getElementById('root')).render(
+    h('main', { className: 'stage' },
+      h('header', { className: 'head' },
+        h(T.Logo, { kind: 'mark', scale: 3 }),
+        h('div', { className: 'head__title' },
+          h('div', { className: 'head__name' }, 'Группа крови'),
+          h('div', { className: 'head__meta' }, 'Ля минор · 180 bpm · A 8 тактов · B 8 тактов')),
+        h(T.LevelMeter, { level: 0.56, peak: 0.69 })),
+      h('section', { className: 'now tl-notch-2' },
+        h(T.BeatCounter, { bar: 3, beat: 2 }),
+        h(T.DjangoStage, { bpm: 180, bars: 8, beats: 4, mode: 'rec', pos: 2.4, height: 144, jump: 5, label: 'Джанго бежит по квадрату: пишем помпу, такт 3 из 8' })),
+      h(T.Panel, { className: 'layers', title: 'Слои', aside: '1 звучит · 1 пишется' },
+        h(T.LayerTrack, { kind: 'bass', name: 'Бас', note: '−1 октава · на 1 и 3', state: 'loop', wave: w }),
+        h(T.LayerTrack, { kind: 'pompe', name: 'Помпа', note: 'чоп на 2 и 4 · срез низа', state: 'rec', wave: w.slice(0, 5) }),
+        h(T.LayerTrack, { kind: 'drums', name: 'Щётки', note: 'встроенный ритм · вступят с соло', state: 'empty' }),
+        h(T.LayerTrack, { kind: 'solo', name: 'Соло', note: 'живой вход · ревер 12 %', state: 'ready', wave: w })),
+      h(T.Panel, { className: 'list', title: 'Сет-лист', aside: '2 из 5' },
+        h(T.SetlistRow, { n: 1, title: 'Очи чёрные', keySig: 'Am', tempo: 200, form: '8 тактов', state: 'done' }),
+        h(T.SetlistRow, { n: 2, title: 'Группа крови', keySig: 'Am', tempo: 180, form: 'A 8 · B 8', state: 'current' }),
+        h(T.SetlistRow, { n: 3, title: 'Что такое осень', keySig: 'Em', tempo: 140, form: 'A 8 · B 4', state: 'next' }),
+        h(T.SetlistRow, { n: 4, title: 'Мохнатый шмель', keySig: 'Dm', tempo: 220, form: 'A 16', state: 'later' }),
+        h(T.SetlistRow, { n: 5, title: 'Кукла колдуна', keySig: 'Am', tempo: 160, form: 'A 8 · B 8', state: 'later' })),
+      h(T.CueRail, { className: 'cues', cues: cues, current: 2 }),
+      h(T.SpaceKey, { className: 'key', cue: 'Соло — помпа замкнётся и уйдёт в петлю', bpm: 180 })));
+</script>
+</body>
+</html>

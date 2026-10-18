@@ -1,0 +1,38 @@
+name: Сборка
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: design/ и сгенерированный код совпадают
+        run: python3 tools/gen.py --check
+
+      - name: Настройка
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Проверки ядра
+        run: |
+          cmake --build build --target tremoloop_engine_tests -j 4
+          ctest --test-dir build --output-on-failure
+
+      - name: Сборка приложения
+        run: cmake --build build --target Tremoloop -j 4
+
+      - name: Упаковка
+        run: |
+          APP=$(find build -name "TREMOLOOP.app" -maxdepth 4 -type d | head -1)
+          echo "Собрано: $APP"
+          ditto -c -k --keepParent "$APP" TREMOLOOP-macos-arm64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TREMOLOOP-macos-arm64
+          path: TREMOLOOP-macos-arm64.zip

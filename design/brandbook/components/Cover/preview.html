@@ -1,0 +1,105 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>TREMOLOOP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Pixelify+Sans:wght@400..700&display=swap">
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); overflow: hidden; }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; }
+  .band { position: absolute; left: 0; top: 0; width: 960px; height: 112px; }
+  .band svg { display: block; }
+  .brass { fill: var(--brass); }
+  .frame { fill: var(--frame); }
+  .neon { fill: var(--neon); }
+  .dim { fill: var(--ink-dim); }
+  .velvet { fill: var(--velvet); }
+  .words { position: absolute; left: var(--space-8); right: var(--space-8); bottom: var(--space-8); }
+  .cv-name { margin: 0; font-family: var(--font-pixel); font-weight: 400; font-size: 64px; line-height: .95; color: var(--ink); -webkit-font-smoothing: none; }
+  .tag { margin: var(--space-4) 0 0; font-family: var(--font-text); font-size: 14px; line-height: 20px; color: var(--ink-dim); }
+</style>
+</head>
+<body>
+<div class="cover">
+<div class="band" aria-hidden="true">
+<svg viewBox="0 0 960 112" width="960" height="112" shape-rendering="crispEdges">
+<!--
+  blocks      brass 352×112 (brand slab, bleeds off the top) · frame 288×112 (dither ground) · neon 64×72 · ink-dim 128×48 · velvet 32×32, one kvadrat, because it only ever means recording — ≈30% of 960×288
+  arrangement a strip of unequal bands, bottoms on one line, stepping down to the right like a level meter falling off
+  pattern     ordered 4×4 Bayer dither of brass over frame, from "Полутон делается дизерингом" — the console way to fade without a gradient
+  scales      sides in kvadrat (32) and space-8 multiples; dither cell 8 = two pixels; name inset space-8; corners radius-0
+-->
+<rect class="brass" x="0" y="0" width="352" height="112"/>
+<rect class="frame" x="352" y="0" width="288" height="112"/>
+<rect class="brass" x="352" y="0" width="8" height="8"/>
+<rect class="brass" x="352" y="8" width="8" height="8"/>
+<rect class="brass" x="352" y="16" width="8" height="8"/>
+<rect class="brass" x="352" y="32" width="8" height="8"/>
+<rect class="brass" x="352" y="40" width="8" height="8"/>
+<rect class="brass" x="352" y="48" width="8" height="8"/>
+<rect class="brass" x="352" y="64" width="8" height="8"/>
+<rect class="brass" x="352" y="72" width="8" height="8"/>
+<rect class="brass" x="352" y="80" width="8" height="8"/>
+<rect class="brass" x="352" y="96" width="8" height="8"/>
+<rect class="brass" x="352" y="104" width="8" height="8"/>
+<rect class="brass" x="360" y="0" width="8" height="8"/>
+<rect class="brass" x="360" y="8" width="8" height="8"/>
+<rect class="brass" x="360" y="16" width="8" height="8"/>
+<rect class="brass" x="360" y="24" width="8" height="8"/>
+<rect class="brass" x="360" y="32" width="8" height="8"/>
+<rect class="brass" x="360" y="40" width="8" height="8"/>
+<rect class="brass" x="360" y="48" width="8" height="8"/>
+<rect class="brass" x="360" y="56" width="8" height="8"/>
+<rect class="brass" x="360" y="64" width="8" height="8"/>
+<rect class="brass" x="360" y="72" width="8" height="8"/>
+<rect class="brass" x="360" y="80" width="8" height="8"/>
+<rect class="brass" x="360" y="88" width="8" height="8"/>
+<rect class="brass" x="360" y="96" width="8" height="8"/>
+<rect class="brass" x="360" y="104" width="8" height="8"/>
+<rect class="brass" x="368" y="0" width="8" height="8"/>
+<rect class="brass" x="368" y="16" width="8" height="8"/>
+<rect class="brass" x="368" y="32" width="8" height="8"/>
+<rect class="brass" x="368" y="48" width="8" height="8"/>
+<rect class="brass" x="368" y="64" width="8" height="8"/>
+<rect class="brass" x="368" y="80" width="8" height="8"/>
+<rect class="brass" x="368" y="96" width="8" height="8"/>
+<rect class="brass" x="376" y="8" width="8" height="8"/>
+<rect class="brass" x="376" y="24" width="8" height="8"/>
+<rect class="brass" x="376" y="40" width="8" height="8"/>
+<rect class="brass" x="376" y="56" width="8" height="8"/>
+<rect class="brass" x="376" y="72" width="8" height="8"/>
+<rect class="brass" x="376" y="88" width="8" height="8"/>
+<rect class="brass" x="376" y="104" width="8" height="8"/>
+<rect class="brass" x="384" y="0" width="8" height="8"/>
+<rect class="brass" x="384" y="16" width="8" height="8"/>
+<rect class="brass" x="384" y="32" width="8" height="8"/>
+<rect class="brass" x="384" y="48" width="8" height="8"/>
+<rect class="brass" x="384" y="64" width="8" height="8"/>
+<rect class="brass" x="384" y="80" width="8" height="8"/>
+<rect class="brass" x="384" y="96" width="8" height="8"/>
+<rect class="brass" x="392" y="8" width="8" height="8"/>
+<rect class="brass" x="392" y="40" width="8" height="8"/>
+<rect class="brass" x="392" y="72" width="8" height="8"/>
+<rect class="brass" x="392" y="104" width="8" height="8"/>
+<rect class="brass" x="400" y="0" width="8" height="8"/>
+<rect class="brass" x="400" y="16" width="8" height="8"/>
+<rect class="brass" x="400" y="32" width="8" height="8"/>
+<rect class="brass" x="400" y="48" width="8" height="8"/>
+<rect class="brass" x="400" y="64" width="8" height="8"/>
+<rect class="brass" x="400" y="80" width="8" height="8"/>
+<rect class="brass" x="400" y="96" width="8" height="8"/>
+<rect class="neon" x="640" y="40" width="64" height="72"/>
+<rect class="dim" x="704" y="64" width="128" height="48"/>
+<rect class="velvet" x="832" y="80" width="32" height="32"/>
+</svg>
+</div>
+<div class="words">
+<h1 class="cv-name">TREMOLOOP</h1>
+<p class="tag">Лупер для электродомры. Восьмибитный джаз, одна клавиша.</p>
+</div>
+</div>
+</body>
+</html>
